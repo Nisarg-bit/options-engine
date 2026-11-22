@@ -132,3 +132,6 @@
 #agentdesk .ad-fnode.ad-s-err .ad-fdot{border-color:var(--ad-bad);background:var(--ad-bad)}
 #agentdesk .ad-fnode.ad-s-skip .ad-fdot,#agentdesk .ad-fnode.ad-s-unk .ad-fdot{border-style:dotted}
 #agentdesk .ad-fwhy{display:block;font-size:12.5px;color:var(--ad-muted);margin-top:3px;line-height:1.45}
+#agentdesk .ad-lbl{paint-order:stroke;stroke:var(--ad-surface);stroke-width:4px;stroke-linejoin:round;fill:var(--ad-ink)}
+#agentdesk .ad-note.ad-n{background:var(--ad-surface2)}
+#agentdesk .ad-node .ad-nm,#agentdesk .ad-node .ad-stt{paint-order:stroke;stroke:var(--ad-surface);stroke-width:4px;stroke-linejoin:round}

@@ -26,7 +26,8 @@ function ist(s,withDate=true,sec=false){
   return (withDate?d+(t?' ':''):'')+(t?t+' IST':'')+note;
 }
 const ST={completed:['ok','Completed'],running:['run','Running'],waiting:['wait','Waiting'],rejected:['rej','Rejected / no trade'],
-  skipped:['skip','Skipped / not reached'],error:['err','Error'],unknown:['unk','Unknown'],not_reached:['skip','Not reached']};
+  skipped:['skip','Skipped / not reached'],error:['err','Error'],unknown:['unk','Unknown'],not_reached:['skip','Not reached'],
+  notrun:['unk','Not run yet']};
 const stLabel=s=>(ST[s]||ST.unknown)[1], stCls=s=>(ST[s]||ST.unknown)[0];
 const badge=(t,k)=>`<span class="ad-b ad-${k||'n'}">${esc(t)}</span>`;
 const stBadge=s=>badge(stLabel(s),stCls(s));
@@ -69,7 +70,8 @@ function fromHash(){
   if(DL[3]){S.run=decodeURIComponent(DL[3]);S.pinned=true;} return true;
 }
 if(fromHash()){ show(); addEventListener('load',()=>[50,400,1200].forEach(ms=>setTimeout(()=>{if(location.hash.startsWith('#agentdesk')&&!sec.classList.contains('on'))show();},ms)),{once:true}); }
-addEventListener('hashchange',()=>{ if(location.hash.startsWith('#agentdesk')&&fromHash()&&!sec.classList.contains('on')) show(); });
+addEventListener('hashchange',()=>{ if(!location.hash.startsWith('#agentdesk')||!fromHash()) return;
+  S.node=null; if(sec.classList.contains('on')) paint(); else show(); });
 function writeHash(){ if(!sec.classList.contains('on')) return;
   history.replaceState(null,'','#agentdesk/'+S.market+'/'+S.inst+(S.pinned&&S.run&&S.run!=='latest'&&S.run!=='live'?'/'+encodeURIComponent(S.run):'')); }
 
@@ -141,7 +143,16 @@ async function paint(){
   const capHtml=capStrip(cap);
   if(!w){ body.innerHTML=capHtml+noWorkflow(); bind(); return; }
   if(rid==='live'){ body.innerHTML=capHtml+liveView(w); bind(); return; }
-  if(!rid){ body.innerHTML=capHtml+`<div class="ad-empty">No recorded runs for this selection${S.stock?` involving ${esc(S.stock)}`:''} in the published window.</div>`; bind(); return; }
+  if(!rid){
+    if(S.stock){ body.innerHTML=capHtml+`<div class="ad-empty">No recorded runs involving ${esc(S.stock)} in the published window.</div>`; bind(); return; }
+    const states=Object.fromEntries((w.agents||[]).map(a=>[a.id,'notrun']));
+    const alt=wfsFor().filter(x=>x.id!==w.id&&(x.runs||[]).length);
+    body.innerHTML=capHtml+`<div class="ad-note ad-n">No run of <b>${esc(w.name)}</b> is recorded yet. ${w.id.startsWith('oa-')?'The options agents start at 10:15 IST on the next trading session; until then the graph shows their structure only.':''}
+      ${alt.length?` Recorded runs exist in: ${alt.map(x=>`<button class="ad-link" data-wfgo="${esc(x.id)}">${esc(x.name)}</button>`).join(', ')}.`:''}</div>
+      <div class="ad-work"><div class="ad-gwrap"><div class="ad-gbar"><b>${esc(w.name)}</b> · structure (no run yet)</div>${graph(w,states,[],{})}
+      <div class="ad-replay">Lines are the configured hand-offs between these agents. They turn solid once a run records them.</div></div>
+      <aside class="ad-panel"><h2>The agents</h2><ul class="ad-plain">${(w.agents||[]).map(a=>`<li><b>${esc(a.name)}</b> <code>${esc(a.id)}</code><div class="ad-dim">${esc(a.description)}</div></li>`).join('')}</ul></aside></div>`;
+    bind(); return; }
   if(!run){ body.innerHTML=capHtml+`<div class="ad-empty">${det?.loading?'Loading run evidence…':det?.missing||det?.err?
       (sum&&sum.detail===false&&fbMode()?`Full evidence for ${esc(rid)} is not in the published window (only the newest runs and every trade are published). Open the logged-in dashboard to load any run.`:
        `Could not load ${esc(rid)}: ${esc(det?.err||'not found')}.`):'Loading…'}</div>`+(sum?summaryCard(w,sum):''); bind(); return; }
@@ -464,9 +475,11 @@ function svgCandles(v,t,run){
   const bw=Math.max(2,(W-pl-pr)/Math.max(N,1)*0.6);
   const body=v.c.map((c,i)=>{const o=v.o[i],x=X(ts[i]+M/2),up=c>=o;return `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${Y(v.h[i]).toFixed(1)}" y2="${Y(v.l[i]).toFixed(1)}" class="ad-wick ${up?'ad-up':'ad-dn'}"/><rect x="${(x-bw/2).toFixed(1)}" y="${Y(Math.max(o,c)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,Math.abs(Y(o)-Y(c))).toFixed(1)}" class="${up?'ad-up':'ad-dn'}"><title>${esc(v.t[i])} O ${num(o)} H ${num(v.h[i])} L ${num(v.l[i])} C ${num(c)}</title></rect>`;}).join('');
   const vw=(v.vwap||[]).map((w,i)=>fin(w)?`${X(ts[i]+M/2).toFixed(1)},${Y(w).toFixed(1)}`:'').filter(Boolean).join(' ');
-  const fills=(t.fills||[]).map(f=>{const m=hm(String(f.ts).slice(11));if(m==null||m<t0||m>t1)return'';const x=X(m),y=Y(f.price);return `<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" class="ad-fill ad-fill-${f.purpose==='OPEN'?'in':'out'}"/><text x="${(x+8).toFixed(1)}" y="${(y-8).toFixed(1)}" class="ad-ax">${esc(f.purpose==='OPEN'?'entry':'exit')} ${esc(f.side)} ${esc(num(f.price))} @ ${esc(String(f.ts).slice(11,16))}</text></g>`;}).join('');
+  const lbl=(x,y,txt)=>{const right=x>W-230;return `<text x="${(right?x-10:x+10).toFixed(1)}" y="${Math.max(pt+10,Math.min(H-pb-4,y)).toFixed(1)}" text-anchor="${right?'end':'start'}" class="ad-ax ad-lbl">${txt}</text>`;};
+  const fills=(t.fills||[]).map(f=>{const m=hm(String(f.ts).slice(11));if(m==null||m<t0||m>t1)return'';const x=X(m),y=Y(f.price);const up=f.purpose==='OPEN';
+    return `<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" class="ad-fill ad-fill-${up?'in':'out'}"/>${lbl(x,y+(up?22:-14),`${esc(up?'entry':'exit')} ${esc(f.side)} ${esc(num(f.price))} @ ${esc(String(f.ts).slice(11,16))}`)}</g>`;}).join('');
   const sb=t.signal_bar?hm(String(t.signal_bar).slice(11)):null;
-  const sig=sb!=null&&sb>=t0&&sb<=t1?`<line x1="${X(sb).toFixed(1)}" x2="${X(sb).toFixed(1)}" y1="${pt}" y2="${H-pb}" class="ad-vline"/><text x="${(X(sb)+4).toFixed(1)}" y="${pt+10}" class="ad-ax">screening bar ${esc(String(t.signal_bar).slice(11,16))}</text>`:'';
+  const sig=sb!=null&&sb>=t0&&sb<=t1?`<line x1="${X(sb).toFixed(1)}" x2="${X(sb).toFixed(1)}" y1="${pt}" y2="${H-pb}" class="ad-vline"/>${lbl(X(sb),H-pb-6,`screening bar ${esc(String(t.signal_bar).slice(11,16))}`)}`:'';
   const ticks=[lo,(lo+hi)/2,hi].map(p=>`<text x="4" y="${(Y(p)+4).toFixed(1)}" class="ad-ax">${esc(num(p))}</text>`).join('');
   const xt=v.t.map((x,i)=>[x,i]).filter(([x])=>/^(09:15|11:15|13:15|15:15)$/.test(x)).map(([x,i])=>`<text x="${X(ts[i]).toFixed(1)}" y="${H-6}" class="ad-ax" text-anchor="middle">${esc(x)}</text>`).join('');
   return `<svg class="ad-chartsvg" viewBox="0 0 ${W} ${H}" role="img" aria-label="15-minute candles of ${esc(t.contract)} with VWAP and the recorded paper fills">${ticks}${xt}${body}${vw?`<polyline points="${vw}" class="ad-vwap"/>`:''}${sig}${fills}</svg>`;
@@ -511,7 +524,8 @@ function bind(){
   qa('[data-mk]',sec).forEach(b=>b.onclick=()=>{S.market=b.dataset.mk; S.inst=S.market==='STOCKS'?'futures':(S.inst||'options'); resetRun(); });
   qa('[data-in]',sec).forEach(b=>b.onclick=()=>{S.inst=b.dataset.in; resetRun(); });
   qa('[data-hz]',sec).forEach(b=>b.onclick=()=>{S.horizon=b.dataset.hz; resetRun(); });
-  const wf=q('[data-wf]',sec); if(wf) wf.onchange=()=>{S.wf=wf.value; resetRun(); };
+  const wf=q('[data-wf]',sec); if(wf) wf.onchange=()=>{S.wf=wf.value; resetRun(true); };
+  qa('[data-wfgo]',sec).forEach(b=>b.onclick=()=>{S.wf=b.dataset.wfgo; resetRun(true); });
   const st=q('[data-stock]',sec); if(st){ st.onchange=()=>{S.stock=st.value.trim().toUpperCase(); resetRun(); }; }
   const rn=q('[data-run]',sec); if(rn) rn.onchange=()=>{ const v=rn.value; S.run=v; S.pinned=!(v==='latest'||v==='live'); S.node=null; writeHash(); paint(); };
   const lt=q('[data-latest]',sec); if(lt) lt.onclick=()=>{S.run='latest';S.pinned=false;writeHash();paint();};
@@ -530,7 +544,7 @@ function bind(){
       else if(e.key==='Escape'){S.node=null;paint();} };
   });
 }
-function resetRun(){ S.run='latest'; S.pinned=false; S.node=null; S.wf=null; writeHash(); paint(); }
+function resetRun(keepWf){ S.run='latest'; S.pinned=false; S.node=null; if(!keepWf) S.wf=null; writeHash(); paint(); }
 
 let RZ=null, WASN=NARROW();
 addEventListener('resize',()=>{ clearTimeout(RZ); RZ=setTimeout(()=>{ if(NARROW()!==WASN){ WASN=NARROW(); if(sec.classList.contains('on')) paint(); } },200); });

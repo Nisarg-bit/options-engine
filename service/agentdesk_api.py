@@ -225,8 +225,8 @@ def _event_text(t, p, ev):
     if t == "RegimeClassified":
         return f"Market regime {p.get('regime')}: permitted {', '.join(p.get('permitted') or []) or 'none'}"
     if t == "SectorsRanked":
-        q = [x.get("sector") for d in (p.get("by_direction") or {}).values() for x in (d.get("qualified") or [])
-             if isinstance(x, dict)]
+        q = [x.get("sector") for d in (p.get("by_direction") or {}).values()
+             for x in (d.get("qualifying") or d.get("qualified") or []) if isinstance(x, dict)]
         return "Sectors ranked" + (f": qualified {', '.join(q[:5])}" if q else "")
     if t == "CandidatesRanked":
         cs = p.get("candidates") or []
@@ -420,10 +420,12 @@ def _sf_run(scan, evs, consumed, failures, trades, orders, fills, strategy):
                 elif isinstance(a, list) and len(a) >= 3:
                     conds.append({"name": f"{d} {a[0]}", "observed": a[2], "result": a[1]})
         n["conditions"] = conds
-        n["output"] = {"benchmark_window": p.get("benchmark_window"),
-                       "qualified": {d: [x.get("sector") if isinstance(x, dict) else x for x in (blk.get("qualified") or [])]
-                                     for d, blk in (p.get("by_direction") or {}).items()}}
-        n["reason"] = "Sectors ranked against the benchmark window"
+        qual = {d: [x.get("sector") if isinstance(x, dict) else x for x in (blk.get("qualifying") or blk.get("qualified") or [])]
+                for d, blk in (p.get("by_direction") or {}).items()}
+        n["output"] = {"benchmark_return_pct": p.get("benchmark_return_pct"), "benchmark_window": p.get("benchmark_window"),
+                       "qualifying": qual}
+        names = "; ".join(f"{d}: {', '.join(str(x) for x in v[:5])}" for d, v in qual.items() if v)
+        n["reason"] = (f"Qualifying sectors ({names})" if names else "No sector qualified for a permitted direction")
     e, p = first("CandidatesRanked")
     n = nodes["3-stock-screening"]
     if p is not None:
