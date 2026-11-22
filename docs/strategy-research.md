@@ -9,10 +9,43 @@ futures only: Intraday and Swing, LONG and SHORT, one lot per entry, shared port
 |---|---|---|
 | Paper worker | `options-futures` | Trades the **active** strategies and runs every **SHADOW** strategy beside them, each with its own database (`data/futures/shadow/<version>.db`). |
 | Daily checks | `options-futures-eval.timer` (16:10 IST, weekdays) | `sf_daily.py`: reconciliation, data checks, metrics, drift, compliance, and an automatic entry pause on hard-risk failures. It counts each completed session toward the research cadence and **never** activates anything. |
-| Research agent | `options-futures-research` | `sf_research.py worker`: research cycles, builder replays, suggestions. Separate process with low priority. |
+| Research crew | `options-futures-research` | `sf_crew.py run`: parallel agents for research cycles, builder replays, suggestions and reviews. Separate process with low priority. |
 | Dashboard API | `options-api` | Library, builder, research, approvals (behind the dashboard login). |
 
 All of these keep running with the browser and Claude Code closed.
+
+## Research crew (`futures/sf_crew.py`) and approval workflows (`futures/sf_graph.py`)
+
+The research agent is a crew of parallel agents in one service (`options-futures-research` runs
+`sf_crew.py run`). They talk through a durable message bus: the `agent_messages` table in `library.db`.
+
+| Agent | Kind | Inbox topics | Outgoing |
+|---|---|---|---|
+| scout | Claude + web search (LangChain) | research.requested | ideas.found |
+| analyst | Claude structured output (LangChain) + compiler | research.requested, ideas.found | candidate.proposed |
+| validator | deterministic | candidate.proposed | candidate.valid |
+| tester | deterministic replays, shadow registration | candidate.valid, replay.requested | evidence.ready |
+| explainer | Claude (or template) | evidence.ready | suggestion.ready, plus an approval workflow per suggestion |
+| reviewer | Claude (or template) | review.tick (15 min) | review.alert, plus a research job after a losing streak or an automatic pause |
+| notifier | Telegram | suggestion.ready, review.alert, agent.failed | |
+
+- **Coordinator:** turns queued research jobs (cadence, Research now, reviewer) into
+  `research.requested`, and closes the cycle when it has no pending messages.
+- **Reliability:** each message is idempotent per key. Completing a message and posting its outgoing
+  messages happen in one transaction. Failures retry 3 times with backoff, then go DEAD and the notifier
+  reports them. Expired leases are re-claimed. The research pause and the market-hours guard hold the
+  research agents.
+- **Shared code:** the agents use the same step functions as before (`sf_research.Cycle`).
+- **Monitoring:** `python futures/sf_crew.py status` and `trace <correlation id>`. It is backend
+  only: there is no web page for the crew.
+
+**Approval:** each suggestion has a LangGraph thread `approval:<suggestion>`: prepare → await
+approval (a durable `interrupt`) → apply. The API checks the dashboard login before resuming it.
+The decision must match the version, evidence hash and lock changes. New evidence that arrives while
+it waits refreshes the request first.
+
+`sf_research.py worker` (plain sequential runner) and the research graph in `sf_graph.py` remain as
+fallbacks. A beginner walkthrough is in `docs/agents-beginner-guide.md`.
 
 ## Strategy definitions (schema `sf-strategy/1`)
 
@@ -96,11 +129,14 @@ ANTHROPIC_API_KEY=...              # you add this; never paste it in chat
 SF_LLM_MODEL=claude-opus-5-5       # optional; default claude-opus-5-5
 ```
 
-Also install the SDK once: `~/.venv/bin/pip install anthropic`.
+Install the packages once: `~/.venv/bin/pip install -r requirements-agents.txt` (see
+`deploy/install-agents.sh`). `SF_LLM_PROVIDER=mock` gives labelled template explanations with no API call.
 
-**How it works:**
-- **Search:** Claude's server-side `web_search` tool (`web_search_20260209`), limited by `web_search_max_uses_per_cycle`.
-- **Extraction:** a second call with structured JSON output extracts testable rules.
+**How it works** (LangChain adapter in `futures/sf_llm.py`; the raw `anthropic` SDK path in
+`sf_research.anthropic_discover` is the fallback when `langchain-anthropic` is not installed):
+- **Search:** Claude's server-side `web_search` tool (`web_search_20260209`) bound with `bind_tools`, limited by `web_search_max_uses_per_cycle`; `pause_turn` is resumed.
+- **Extraction:** `with_structured_output(IdeaBatch, method="json_schema")` (Pydantic schema) extracts testable rules.
+- **Explanation:** a short plain-language summary of the measured numbers (template text when Claude is off).
 - **Fallbacks:** both calls opt into server-side refusal fallbacks (`fallbacks: "default"`).
 - **Untrusted content:** retrieved pages are data only. The output is validated against the schema and never executed.
 - **Status:** the dashboard shows each provider's status, including "not configured" and "SDK not installed".
@@ -149,7 +185,8 @@ approval: they only stop trading.
 python futures/sf_research.py import-templates     # once, after deploy
 python futures/sf_research.py now                  # queue a research cycle (no duplicates)
 python futures/sf_research.py status               # providers, cadence, last cycle, jobs
-python futures/sf_research.py worker               # the research agent (systemd runs it)
+python futures/sf_crew.py run                      # the research crew (systemd runs it)
+python futures/sf_crew.py status                   # agents, inboxes, recent hand-offs
 python futures/sf_daily.py run [--day D]           # daily checks + cadence (systemd timer runs it)
 python futures/sf_cli.py worker --source repo --mode both   # paper worker incl. shadow strategies
 python futures/sf_experiments.py list              # every replay, including failures

@@ -1,5 +1,5 @@
 [Unit]
-Description=Stock-futures Strategy Research Agent (research jobs, replays, suggestions; paper only)
+Description=Stock-futures research crew: parallel agents (scout, analyst, validator, tester, explainer, reviewer, notifier); paper only
 After=network-online.target options-futures.service
 Wants=network-online.target
 
@@ -16,7 +16,9 @@ User=ubuntu
 Group=ubuntu
 WorkingDirectory=/home/ubuntu
 EnvironmentFile=-/home/ubuntu/.env
-ExecStart=/home/ubuntu/.venv/bin/python sf_research.py worker
+# sf_crew.py: the agents run as threads in this one process and talk through
+# library.db (agent_messages). Fallback without the crew: sf_research.py worker
+ExecStart=/home/ubuntu/.venv/bin/python sf_crew.py run
 Restart=always
 RestartSec=60
 Nice=15

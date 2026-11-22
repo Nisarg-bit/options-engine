@@ -60,13 +60,17 @@ function researchView(o){
     <tr><th>Cadence</th><td>every ${esc(pol.cadence?.every_sessions)} completed sessions (XBOM)</td></tr>
     <tr><th>Next cycle</th><td>${cad.next_cycle_in_sessions!=null?`in ${cad.next_cycle_in_sessions} session(s)`:'after the next session'} · last processed ${esc(cad.last_processed_session||'—')}</td></tr>
     <tr><th>Last cycle</th><td>${esc(o.last_cycle?.cycle||'—')} ${dt(o.last_cycle?.finished)}</td></tr></table>
-    ${api()?`<button class="sf-btn" data-rnow ${running?'disabled title="a research job is already queued or running"':''}>Research now</button>`:'<p class="sf-note">Research now and approvals are on the authenticated dashboard.</p>'}
+    ${pol.research_paused?`<div class="sf-banner sf-warnb">Research is <b>paused</b>: queued cycles wait; nothing new is searched or replayed.</div>`:''}
+    ${api()?`<div class="sf-act"><button class="sf-btn" data-rnow ${running?'disabled title="a research job is already queued or running"':''}>Research now</button>
+      <button class="sf-btn" data-rpause="${pol.research_paused?'0':'1'}">${pol.research_paused?'Resume research':'Pause research'}</button>
+      ${o.entries_paused?['intraday','swing'].map(m=>`<button class="sf-btn" data-epause="${m}" data-val="${o.entries_paused[m]?'0':'1'}">${o.entries_paused[m]?'Resume':'Pause'} new ${m} entries</button>`).join(''):''}</div>`:'<p class="sf-note">Research now, pauses and approvals are on the authenticated dashboard.</p>'}
     ${running?`<p class="sf-note"><b>${esc(running.id)}</b> ${esc(running.status)} · ${esc(running.progress?.step||'')}</p>`:''}</div>
    <div class="sf-card"><h3>Locks and permissions</h3>
-    <table class="sf-kv">${Object.entries(pol.locks||{}).map(([k,v])=>`<tr><th>${esc(k)} gate</th><td>${v?badge('LOCKED','warn'):badge('open','ok')} <span class="sf-why">${esc((pol.lock_notes||{})[k]||'')}</span></td></tr>`).join('')}
+    <table class="sf-kv">${Object.entries(pol.locks||{}).map(([k,v])=>`<tr><th>${esc(k)} gate</th><td>${v?badge('LOCKED','warn'):badge('open to research','ok')} ${api()?`<button class="sf-btn sf-x" data-lockset="${esc(k)}" data-val="${v?'0':'1'}">${v?'Unlock for research':'Lock'}</button>`:''} <span class="sf-why">${esc((pol.lock_notes||{})[k]||'')}</span></td></tr>`).join('')}
     <tr><th>Open to research</th><td>${esc((pol.open_areas||[]).join(', '))}</td></tr>
     <tr><th>Hard constraints</th><td>${esc(pol.hard_constraints?.lots_per_entry)} lot per entry; ${esc(pol.hard_constraints?.shared_limits_from||'')}</td></tr>
-    <tr><th>Activation</th><td>${esc(pol.permissions?.activation||'')}</td></tr></table></div>
+    <tr><th>Activation</th><td>${esc(pol.permissions?.activation||'')}</td></tr></table>
+    <p class="sf-note">Unlocking a gate lets research <b>propose</b> changes to it. Nothing reaches paper entries without your approval of that exact version and lock change.</p></div>
    <div class="sf-card"><h3>Active by profile</h3>
     ${(o.active||[]).length?`<table class="sf-kv">${(o.active||[]).map(a=>`<tr><th>${esc(a.mode)} #${esc(a.priority)}</th><td>${esc(a.name)} ${a.legacy?badge('deployed v1','n'):badge(a.version_id,'info')}</td></tr>`).join('')}</table>`:empty('Nothing active.')}
     <p class="sf-note">Priority decides which strategy reserves first when two signal at once. Shared limits apply to all.</p></div></div>
@@ -233,12 +237,20 @@ async function revalidate(rerender){
   clearTimeout(VT); VT=setTimeout(async()=>{ try{ BVAL=await call('POST','/api/futures/strategy/validate',B); }catch(e){ BVAL={validation:{ok:false,errors:[e.message],warnings:[],data:{}}}; } rerender(); },350);
 }
 
+
 /* ------------------------------------------------------------ binding */
 function bind(root,rerender,view){
   const on=(sel,fn)=>root.querySelectorAll(sel).forEach(el=>fn(el));
   const act=async(fn,ok)=>{try{const r=await fn();MSG=ok?ok(r):'Done.';}catch(e){MSG='Refused: '+e.message;}OVAT=0;rerender(true);};
   on('[data-rnow]',b=>b.onclick=()=>act(()=>call('POST','/api/futures/research/now',{}),r=>r.created?`Research job ${r.job} queued.`:`A research job (${r.job}) is already ${r.status.toLowerCase()}: no duplicate started.`));
   on('details[data-sg]',d=>d.ontoggle=()=>{if(d.open)OPEN=d.dataset.sg;});
+  on('[data-lockset]',b=>b.onclick=()=>{const k=b.dataset.lockset,v=b.dataset.val==='1';
+    if(!v&&!confirm(`Let research propose changes to the ${k} gate? Proposals still need your approval before any entry uses them.`))return;
+    act(()=>call('POST','/api/futures/research/locks',{locks:{[k]:v}}),()=>`${k} gate ${v?'locked':'open to research proposals'}.`);});
+  on('[data-rpause]',b=>b.onclick=()=>act(()=>call('POST','/api/futures/research/pause',{paused:b.dataset.rpause==='1'}),()=>b.dataset.rpause==='1'?'Research paused.':'Research resumed.'));
+  on('[data-epause]',b=>b.onclick=()=>{const m=b.dataset.epause,v=b.dataset.val==='1';
+    if(v&&!confirm(`Pause NEW ${m} paper entries? Open positions keep being managed.`))return;
+    act(()=>call('POST','/api/futures/ops/pause',{scope:m,paused:v}),()=>`New ${m} entries ${v?'paused':'resumed'}.`);});
   on('[data-dec]',b=>b.onclick=()=>{const id=b.dataset.id,a=b.dataset.dec;
     const locks=[...root.querySelectorAll(`[data-lock][data-for="${id}"]`)].filter(x=>x.checked).map(x=>x.dataset.lock);
     const mode=root.querySelector(`[data-mode-for="${id}"]`)?.value||undefined;

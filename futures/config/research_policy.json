@@ -66,6 +66,7 @@
       "default": "none",
       "choices": [
         "anthropic",
+        "mock",
         "none"
       ],
       "keys": {

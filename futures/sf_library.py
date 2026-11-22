@@ -76,7 +76,8 @@ EVENT_TYPES = ("ResearchRequested", "ResearchStarted", "IdeaDiscovered", "IdeaRe
                "SuggestionUpdated", "SuggestionDecided", "ApprovalRecorded", "StrategyActivated",
                "StrategyDeactivated", "ActivationRefused", "StrategyCreated", "StrategyVersioned",
                "LifecycleChanged", "ResearchCompleted", "ResearchFailed", "EntriesPausedAutomatically",
-               "TemplateImported")
+               "TemplateImported", "NodeStarted", "NodeCompleted", "NodeFailed", "NodeWaiting",
+               "PolicyOverridden")
 
 
 def load_policy(path=None):

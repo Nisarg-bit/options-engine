@@ -560,31 +560,59 @@ def make_router(get_store=None, get_engine=None):
 
     @router.post("/api/futures/suggestions/{sgid}/decide")
     async def decide(sgid: str, request: Request):
+        # guarded() authenticates the operator BEFORE anything else; only then is
+        # the approval workflow resumed, with the authenticated actor (never a
+        # client-supplied name). The decision is bound to the version, evidence
+        # hash and lock changes the user saw (checked again in sf_graph/apply).
         def fn(b, a):
             import sf_approval as AP
+            import sf_graph as G
             import sf_research as RS
-            act = (b.get("action") or "").upper()
             s = lib().suggestion(sgid)
             if s is None:
                 return False, "no such suggestion"
-            if act in ("CONTINUE", "DISMISS"):
-                lib().decide(sgid, "CONTINUE" if act == "CONTINUE" else "DISMISSED", a, b.get("note"),
-                             b.get("reconsider") or "on_new_evidence")
-                return True, {"status": "CONTINUE" if act == "CONTINUE" else "DISMISSED"}
-            if act == "EDIT_COPY":
-                nsid, vid = lib().duplicate(s["strategy_id"], a, None, s["version_id"])
-                return True, {"strategy_id": nsid, "version_id": vid}
-            if act not in ("REPLACE", "ALONGSIDE"):
-                return False, "action must be REPLACE, ALONGSIDE, CONTINUE, DISMISS or EDIT_COPY"
+            mode = lib().body(s["version_id"]).get("mode")
+            decision = {k: b.get(k) for k in ("action", "version_id", "evidence_hash", "lock_changes_approved",
+                                              "mode", "priority", "note", "reconsider")}
+            decision["action"] = (decision.get("action") or "").upper()
+            decision["idem"] = request.headers.get("idempotency-key") or b.get("idem")
+
+            def apply_fn(sg, d, actor):
+                return AP.apply_decision(lib(), store(), base_cfg(), now(), sg, d, actor,
+                                         RS.available(mode), RS.effective_policy(lib()))
+            if G.available():
+                try:
+                    return G.decide(lib(), sgid, decision, a, apply_fn)
+                except Exception as e:  # noqa: BLE001 -- report, never apply half a decision silently
+                    return False, f"approval workflow error: {type(e).__name__}: {e}"
+            if decision["action"] in ("REPLACE", "ALONGSIDE") and                     sorted(decision.get("lock_changes_approved") or []) != sorted(lc.get("lock") for lc in s["lock_changes"]):
+                return False, "the lock changes approved do not match the lock changes this version needs"
+            return apply_fn(sgid, decision, a)
+        return await guarded(request, fn)
+
+    @router.get("/api/futures/agents/workflows")
+    def agent_workflows():
+        import sf_graph as G
+        try:
+            st = store() if store().config()[1] is not None else None
+        except Exception:  # noqa: BLE001
+            st = None
+        import sf_crew as CR
+        return dict(G.workflows(lib(), st), crew=CR.status(lib()))
+
+    @router.post("/api/futures/research/locks")
+    async def set_locks(request: Request):
+        def fn(b, a):
             try:
-                body = lib().body(s["version_id"])
-                aid = AP.record_approval(lib(), sgid, act, b.get("mode") or body["mode"], a,
-                                         b.get("evidence_hash"), b.get("lock_changes_approved") or [],
-                                         b.get("priority"), b.get("note"))
-                res = AP.activate(lib(), store(), aid, base_cfg(), now(), a, RS.available(body["mode"]))
-                return True, dict(res, approval=aid)
-            except AP.ActivationRefused as e:
+                return True, set_policy_override(lib(), a, locks=b.get("locks") or {})
+            except ValueError as e:
                 return False, str(e)
+        return await guarded(request, fn)
+
+    @router.post("/api/futures/research/pause")
+    async def research_pause(request: Request):
+        def fn(b, a):
+            return True, set_policy_override(lib(), a, research_paused=bool(b.get("paused")))
         return await guarded(request, fn)
 
     @router.post("/api/futures/research/now")
@@ -614,12 +642,32 @@ def _active_body(lib, store, mode):
     return next((t for t in SS.templates_from_config(cfg)[0] if t["mode"] == mode), None) if cfg else None
 
 
+def set_policy_override(lib, actor, locks=None, research_paused=None):
+    """Operator overrides of research_policy.json kept in library.db (locks and
+    the research pause). Unknown lock names are rejected. Locks only shape what
+    research may PROPOSE; activation still needs an explicit approval."""
+    import sf_library as L
+    base = L.load_policy()
+    with lib.tx() as c:
+        ov = lib.get("policy_overrides") or {}
+        if locks:
+            bad = [k for k in locks if k not in base.get("locks", {})]
+            if bad:
+                raise ValueError(f"unknown lock(s): {', '.join(bad)}")
+            ov["locks"] = dict(ov.get("locks") or {}, **{k: bool(v) for k, v in locks.items()})
+        if research_paused is not None:
+            ov["research_paused"] = research_paused
+        lib.put(c, "policy_overrides", ov)
+        lib.emit(c, "PolicyOverridden", {"actor": actor, "locks": locks, "research_paused": research_paused})
+    return ov
+
+
 def research_state(lib, store, limit=40):
     """Everything the Research / Library / Approvals views read (no strategy bodies)."""
     import sf_approval as AP
     import sf_library as L
     import sf_research as RS
-    pol = L.load_policy()
+    pol = RS.effective_policy(lib)
     active = (AP.current_active(store) or AP.seed_legacy(store)) if store is not None and store.config()[1] else []
     sug = lib.suggestions()[:limit]
     for x in sug:
@@ -628,7 +676,9 @@ def research_state(lib, store, limit=40):
                                                 "provenance", "recent", "replay", "forward", "baseline", "limitations",
                                                 "data", "proposal_only", "lock_requests", "errors", "learned_components")}
     return {"available": True, "providers": RS.provider_status(pol), "policy": {k: pol[k] for k in (
-                "locks", "lock_notes", "open_areas", "hard_constraints", "permissions", "cadence", "budgets", "evidence")},
+                "locks", "lock_notes", "open_areas", "hard_constraints", "permissions", "cadence", "budgets", "evidence",
+                "research_paused")},
+            "entries_paused": {m: bool(store.paused(m)) for m in ("intraday", "swing")} if store is not None else None,
             "cadence": lib.get("cadence"), "last_cycle": lib.get("last_cycle"), "jobs": lib.jobs(15),
             "active": active, "strategies": lib.strategies(), "suggestions": sug,
             "approvals": lib.q("SELECT * FROM approvals ORDER BY at DESC LIMIT 30"),

@@ -85,12 +85,19 @@ def provider_status(policy=None):
                       + (" and ANTHROPIC_API_KEY" if kind else ""))
         elif name == "fixture":
             st.update(configured=True, fixture=True, detail="FIXTURE provider: offline test data, never a real search")
+        elif name == "mock":
+            st.update(configured=True, mock=True, detail="MOCK model: deterministic template explanations, no API call")
         elif key and not os.environ.get(key):
             st.update(configured=False, detail=f"{key} is not set on the server")
         else:
             try:
                 import anthropic  # noqa: F401
-                st.update(configured=True, detail=f"{name} ready" + (f" (model {os.environ.get(p.get('model_env', ''), p.get('model_default'))})"
+                try:
+                    import langchain_anthropic  # noqa: F401
+                    via = " via LangChain"
+                except ImportError:
+                    via = ""
+                st.update(configured=True, detail=f"{name}{via} ready (key present; no call made yet)" + (f" (model {os.environ.get(p.get('model_env', ''), p.get('model_default'))})"
                                                                     if kind == "llm" else ""))
             except ImportError:
                 st.update(configured=False, detail="the anthropic Python SDK is not installed (pip install anthropic)")
@@ -222,7 +229,18 @@ def fixture_discover(queries, policy, log):
     return fx["ideas"][:policy["budgets"]["ideas_per_cycle"]], fx["sources"], {"calls": 0, "fixture": True}
 
 
-SEARCH_PROVIDERS = {"anthropic_web": anthropic_discover, "fixture": fixture_discover}
+def _anthropic_web(queries, policy, log):
+    """anthropic_web: LangChain adapter (sf_llm) when langchain-anthropic is
+    installed, else the raw anthropic SDK path above. Same tool, same schema."""
+    try:
+        import sf_llm
+        import langchain_anthropic  # noqa: F401
+    except ImportError:
+        return anthropic_discover(queries, policy, log)
+    return sf_llm.langchain_discover(queries, policy, log)
+
+
+SEARCH_PROVIDERS = {"anthropic_web": _anthropic_web, "fixture": fixture_discover}
 
 
 # ------------------------------------------------------------------ idea -> strategy
@@ -432,185 +450,312 @@ def research_now(lib, actor="user"):
                        {"trigger": "manual", "actor": actor})
 
 
-def run_cycle(lib, job, base_cfg=None, store=None, runner=None, discover=None, policy=None, root=None, notify=None):
-    """One research cycle (see the module docstring). Returns a result summary."""
-    policy = policy or L.load_policy()
-    base_cfg = base_cfg or load_config()
-    cid = job["correlation_id"]
-    cycle = job["idem_key"]
-    log_lines = []
+class Cycle:
+    """One research cycle as separate, re-runnable steps. Used in order by
+    run_cycle() (plain runner) and as LangGraph nodes by sf_graph.py, so both
+    paths share one implementation. Every step takes and returns small,
+    JSON-serialisable data with ARTIFACT REFERENCES (strategy/version ids,
+    registry names), never datasets, so checkpoints stay small. Every side
+    effect is idempotent (library dedupe by content hash, suggestion upsert per
+    version, registry reuse by run name), so a step re-run after a crash, retry
+    or checkpoint resume cannot duplicate anything."""
 
-    def log(m):
-        log_lines.append(f"{iso(now())[11:19]} {m}")
-        lib.progress(job["id"], step=m, log=log_lines[-30:])
-    with lib.tx() as c:
-        lib.emit(c, "ResearchStarted", {"job": job["id"], "cycle": cycle}, cid)
-    b = policy["budgets"]
-    # 1 review
-    from sf_approval import current_active, seed_legacy
-    active = (current_active(store) or seed_legacy(store)) if store else []
-    active_bodies = {}
-    for a in active:
-        if a.get("version_id"):
-            active_bodies.setdefault(a["mode"], lib.body(a["version_id"]))
-    tpl, _ = SS.templates_from_config(base_cfg)
-    for t in tpl:
-        active_bodies.setdefault(t["mode"], t)
-    dismissed = [s for s in lib.suggestions("DISMISSED")]
-    sess = {m: complete_sessions(m, root) for m in SS.MODES}
-    log(f"review: {len(active)} active entries; complete sessions intraday "
-        f"{sum(x['complete'] for x in sess['intraday'])}, swing {sum(x['complete'] for x in sess['swing'])}; "
-        f"{len(dismissed)} dismissed suggestions")
-    candidates = []                                     # (kind, body, provenance, notes, lock_requests)
-    # 2 tune
-    cursor = lib.get("tune_cursor", 0)
-    pool = []
-    for m, body in active_bodies.items():
-        for path, val, tb in tune(body, policy, cursor, b["tuned_candidates_per_cycle"]):
-            pool.append((m, path, val, tb))
-    pool.sort(key=lambda x: (x[0] != SS.MODES[cursor % 2], x[1]))     # alternate which mode goes first
-    for m, path, val, tb in pool[:b["tuned_candidates_per_cycle"]]:    # the budget is per cycle, not per mode
-        candidates.append(("tuned", tb, {"kind": "agent", "method": "tuning", "parent_mode": m,
-                                         "change": {"path": path, "value": val}}, [], []))
-    with lib.tx() as c:
-        lib.put(c, "tune_cursor", cursor + b["tuned_candidates_per_cycle"])
-    # 3 discover
-    ps = provider_status(policy)
-    search = ps["search"]
-    discovered = {"status": search["detail"], "provider": search["provider"], "fixture": bool(search.get("fixture"))}
-    disc = discover or SEARCH_PROVIDERS.get(search["provider"])
-    if search.get("configured") and disc:
-        qn = lib.get("query_cursor", 0)
-        qs = [QUERIES[(qn + i) % len(QUERIES)] for i in range(b["search_queries_per_cycle"])]
-        with lib.tx() as c:
-            lib.put(c, "query_cursor", qn + len(qs))
-        try:
-            ideas, sources, usage = disc(qs, policy, log)
-            discovered.update(queries=qs, usage=usage, ideas=len(ideas), sources=len(sources))
-            for s in sources:
-                lib.add_source(dict(s, retrieved=iso(now()), query="; ".join(qs), provider=search["provider"],
-                                    fixture=search.get("fixture")), cycle)
-            for idea in ideas:
-                src_id = lib.add_source({"url": idea.get("source_url"), "title": idea.get("title"),
-                                         "publisher": idea.get("publisher"), "author": idea.get("author"),
-                                         "published": idea.get("published"), "retrieved": iso(now()),
-                                         "idea": idea.get("summary"), "provider": search["provider"],
-                                         "fixture": search.get("fixture")}, cycle)
-                with lib.tx() as c:
-                    lib.emit(c, "IdeaDiscovered", {"title": idea.get("title"), "source": src_id,
-                                                   "fixture": bool(search.get("fixture"))}, cid)
-                base = active_bodies.get(idea.get("mode"))
-                if not base:
-                    with lib.tx() as c:
-                        lib.emit(c, "IdeaRejected", {"title": idea.get("title"), "reason": "unsupported mode"}, cid)
-                    continue
-                body, notes, locks = compile_idea(idea, base)
-                prov = {"kind": "agent", "method": "online research", "source_id": src_id,
-                        "source_url": idea.get("source_url"), "publisher": idea.get("publisher"),
-                        "author": idea.get("author"), "published": idea.get("published"), "retrieved": iso(now()),
-                        "unverified_claims": idea.get("unverified_claims") or [], "fixture": bool(search.get("fixture"))}
-                candidates.append(("new", body, prov, notes, locks))
-        except Exception as e:  # noqa: BLE001 -- a failed search is reported, the rest of the cycle continues
-            discovered.update(error=f"{type(e).__name__}: {e}")
-            log(f"discovery failed: {type(e).__name__}: {e}")
-    else:
-        log(f"discovery skipped: {search['detail']}")
-    # 4 compile + 5 dedupe + validate
-    accepted = []
-    new_left = b["new_candidates_per_cycle"]
-    for kind, body, prov, notes, locks in candidates:
-        if kind == "new":
-            if new_left <= 0:
+    def __init__(self, lib, job, base_cfg=None, store=None, runner=None, discover=None, policy=None, root=None,
+                 notify=None, explainer=None):
+        self.lib, self.job = lib, job
+        self.policy = policy or effective_policy(lib)
+        self.base_cfg = base_cfg or load_config()
+        self.store, self.runner, self.root, self.notify = store, runner, root, notify
+        self.disc_fn, self.explainer = discover, explainer
+        self.cid, self.cycle = job["correlation_id"], job["idem_key"]
+        self.b = self.policy["budgets"]
+        self.lines = []
+
+    def log(self, m):
+        self.lines.append(f"{iso(now())[11:19]} {m}")
+        self.lib.progress(self.job["id"], step=m, log=self.lines[-30:])
+
+    def emit(self, type_, payload, sid=None, vid=None):
+        with self.lib.tx() as c:
+            self.lib.emit(c, type_, payload, self.cid, sid, vid)
+
+    # -------------------------------------------------------------- 1 plan
+    def plan(self):
+        from sf_approval import current_active, seed_legacy
+        self.emit("ResearchStarted", {"job": self.job["id"], "cycle": self.cycle})
+        store = self.store
+        active = (current_active(store) or seed_legacy(store)) if store is not None and store.config()[1] else []
+        bodies = {}
+        for a in active:
+            if a.get("version_id"):
+                bodies.setdefault(a["mode"], self.lib.body(a["version_id"]))
+        for t in SS.templates_from_config(self.base_cfg)[0]:
+            bodies.setdefault(t["mode"], t)
+        sess = {m: complete_sessions(m, self.root) for m in SS.MODES}
+        dismissed = self.lib.suggestions("DISMISSED")
+        qn = self.lib.get(f"query_cursor@{self.cycle}") or self.lib.get("query_cursor", 0)
+        qs = [QUERIES[(qn + i) % len(QUERIES)] for i in range(self.b["search_queries_per_cycle"])]
+        with self.lib.tx() as c:                        # cursors move once per cycle, even if plan re-runs
+            if self.lib.get(f"query_cursor@{self.cycle}") is None:
+                self.lib.put(c, f"query_cursor@{self.cycle}", qn)
+                self.lib.put(c, "query_cursor", qn + len(qs))
+        tcur = self.lib.get(f"tune_cursor@{self.cycle}")
+        if tcur is None:
+            tcur = self.lib.get("tune_cursor", 0)
+            with self.lib.tx() as c:
+                self.lib.put(c, f"tune_cursor@{self.cycle}", tcur)
+                self.lib.put(c, "tune_cursor", tcur + self.b["tuned_candidates_per_cycle"])
+        out = {"active": [{k: a.get(k) for k in ("strategy_id", "version_id", "mode", "priority", "name", "legacy")}
+                          for a in active],
+               "active_bodies": bodies, "sessions": sess, "queries": qs, "tune_cursor": tcur,
+               "dismissed": [{"version_id": s["version_id"], "note": s["decision_note"], "reconsider": s["reconsider"]}
+                             for s in dismissed]}
+        self.log(f"plan: {len(active)} active; complete sessions intraday "
+                 f"{sum(x['complete'] for x in sess['intraday'])}, swing {sum(x['complete'] for x in sess['swing'])}; "
+                 f"{len(dismissed)} dismissed")
+        return out
+
+    # -------------------------------------------------------------- 2 tune
+    def tune(self, plan):
+        pool = []
+        for m, body in plan["active_bodies"].items():
+            for path, val, tb in tune(body, self.policy, plan["tune_cursor"], self.b["tuned_candidates_per_cycle"]):
+                pool.append((m, path, val, tb))
+        pool.sort(key=lambda x: (x[0] != SS.MODES[plan["tune_cursor"] % 2], x[1]))
+        return [{"kind": "tuned", "body": tb, "provenance": {"kind": "agent", "method": "tuning", "parent_mode": m,
+                                                              "change": {"path": path, "value": val}},
+                 "notes": [], "locks": []} for m, path, val, tb in pool[:self.b["tuned_candidates_per_cycle"]]]
+
+    # -------------------------------------------------------------- 3 discover
+    def discover(self, plan):
+        ps = provider_status(self.policy)
+        search = ps["search"]
+        out = {"status": search["detail"], "provider": search["provider"], "fixture": bool(search.get("fixture")),
+               "ideas": [], "source_ids": []}
+        fn = self.disc_fn or SEARCH_PROVIDERS.get(search["provider"])
+        if not (search.get("configured") and fn):
+            self.log(f"discovery skipped: {search['detail']}")
+            return out
+        ideas, sources, usage = fn(plan["queries"], self.policy, self.log)
+        out["source_ids"] = self.record_sources(sources, plan["queries"], search)
+        out.update(ideas=self.record_ideas(ideas, search), usage=usage, queries=plan["queries"])
+        return out
+
+    def record_sources(self, sources, queries, search):
+        return [self.lib.add_source(dict(s, retrieved=iso(now()), query="; ".join(queries),
+                                         provider=search["provider"], fixture=search.get("fixture")), self.cycle)
+                for s in sources]
+
+    def record_ideas(self, ideas, search):
+        """Give each idea its source record (provenance) and an IdeaDiscovered event."""
+        for idea in ideas:
+            if idea.get("_source_id"):
                 continue
-            new_left -= 1
-        v = SS.validate(body, available=available(body["mode"]), policy=policy, active=active_bodies.get(body["mode"]))
-        if locks and not v["lock_changes"]:
-            v["errors"].append("requires a market/sector gate the locked gates cannot express: "
-                               + "; ".join(l["requested"] for l in locks))
-            v["ok"] = False
-        if not v["ok"]:
-            with lib.tx() as c:
-                lib.emit(c, "IdeaRejected", {"name": body.get("name"), "kind": kind, "errors": v["errors"],
-                                             "lock_requests": locks, "provenance": prov}, cid)
-            accepted.append({"kind": kind, "name": body.get("name"), "rejected": v["errors"], "lock_requests": locks,
-                             "provenance": prov})
-            if locks:                                 # still shown as a research proposal
-                seen = lib.version(SS.version_hash(body)) or lib.find_structure(SS.structure_hash(body))
-                if seen:
-                    sid, vid = seen["strategy_id"], seen["version_id"]
-                else:
-                    sid, vid = lib.create(body, "research-agent", dict(prov, proposal_only=True, lock_requests=locks),
-                                          lifecycle="DRAFT", note="proposal: needs lock change")
-                lib.upsert_suggestion(sid, vid, "proposal", body.get("name"),
-                                      {"label": "INSUFFICIENT", "proposal_only": True, "lock_requests": locks,
-                                       "errors": v["errors"], "description": SS.describe(body),
-                                       "provenance": prov, "summary_key": {"proposal": locks}},
-                                      locks, cycle)
-            continue
-        hit = lib.find_structure(SS.structure_hash(body))
-        if hit:
-            with lib.tx() as c:
-                lib.emit(c, "CandidateDuplicate", {"name": body.get("name"), "same_as": hit["version_id"]}, cid,
-                         hit["strategy_id"], hit["version_id"])
-            accepted.append({"kind": kind, "name": body.get("name"), "duplicate_of": hit["version_id"]})
-            continue
-        sid, vid = lib.create(body, "research-agent", prov, note=f"{kind} candidate, {cycle}")
-        with lib.tx() as c:
-            lib.emit(c, "CandidateCompiled", {"kind": kind, "notes": notes, "lock_changes": v["lock_changes"]},
-                     cid, sid, vid)
-        accepted.append({"kind": kind, "name": body.get("name"), "strategy_id": sid, "version_id": vid,
-                         "notes": notes, "lock_changes": v["lock_changes"], "validation": v, "provenance": prov})
-    # 6 evaluate (bounded)
-    t0 = time.time()
-    baselines = {}
-    results = []
-    learned = "no learned (trained) components exist in this system; rule-based candidates only"
-    order = sorted([x for x in accepted if x.get("version_id")], key=lambda x: x["kind"] != "new")   # new ideas first
-    max_shadow = int(b.get("max_shadow_strategies", MAX_SHADOW))
-    for a in order:
-        body = lib.body(a["version_id"])
-        mode = body["mode"]
-        sess_ok = [x["session"] for x in sess[mode] if x["complete"]]
-        if (time.time() - t0) / 60 > b["replay_minutes_per_cycle"]:
-            a["evaluation"] = "deferred: replay budget for this cycle used up"
-            continue
-        if not sess_ok:
-            a["evaluation"] = f"not run: no complete {mode} sessions"
-            ev = {"label": "INSUFFICIENT", "replay": None, "limitations": [a["evaluation"]],
-                  "summary_key": {"none": mode}}
-        else:
-            if mode not in baselines:
-                ab = active_bodies[mode]
-                baselines[mode] = evaluate(ab, base_cfg, sess_ok, f"{cycle}-baseline-{mode}".replace(":", "-"), runner,
-                                           "active", SS.version_hash(ab))
-            log(f"evaluating {a['name']} on {len(sess_ok)} sessions")
-            entry = evaluate(body, base_cfg, sess_ok, f"{cycle}-{a['version_id']}".replace(":", "-"), runner,
-                             a["strategy_id"], a["version_id"])
-            ev = evidence_from(entry, baselines[mode], sess_ok, policy["evidence"]["recent_sessions_shown"],
-                               policy=policy)
-            with lib.tx() as c:
-                lib.emit(c, "EvaluationCompleted" if entry.get("status") == "DONE" else "EvaluationFailed",
-                         {"registry": entry.get("name"), "status": entry.get("status"), "error": entry.get("error")},
-                         cid, a["strategy_id"], a["version_id"])
-        ev.update(kind=a["kind"], description=SS.describe(body), diff=SS.diff(active_bodies[mode], body),
-                  lock_changes=a.get("lock_changes") or [], notes=a.get("notes") or [],
-                  provenance=a.get("provenance"), data=SS.validate(body, available=available(mode))["data"],
-                  learned_components=learned,
-                  limitations=_limitations(mode, sess[mode], ev))
-        lib.set_evidence(a["strategy_id"], ev["label"])
-        # 7 shadow (frozen version) and 8 suggestion
-        n_shadow = sum(1 for s in lib.strategies(False) if s["lifecycle"] == "SHADOW")
-        if n_shadow < max_shadow:
-            lib.set_lifecycle(a["strategy_id"], "SHADOW", "research-agent", "frozen for forward shadow evaluation")
-            ev["forward"] = {"sessions": 0, "settled": 0, "since": iso(now()), "frozen_at": iso(now())}
-        sgid, should = lib.upsert_suggestion(a["strategy_id"], a["version_id"],
-                                             "proposal" if a.get("lock_changes") else a["kind"], body.get("name"),
-                                             ev, a.get("lock_changes") or [], cycle)
-        results.append({"suggestion": sgid, "name": body.get("name"), "label": ev["label"], "notify": should})
-        if should and notify:
-            notify(f"Stock futures research: new suggestion '{body.get('name')}' ({ev['label']} evidence). "
-                   f"Review: {policy['notifications']['link']}/{sgid}")
-    # refresh forward evidence of strategies already in shadow
+            idea["_source_id"] = self.lib.add_source({
+                "url": idea.get("source_url"), "title": idea.get("title"), "publisher": idea.get("publisher"),
+                "author": idea.get("author"), "published": idea.get("published"), "retrieved": iso(now()),
+                "idea": idea.get("summary"), "provider": search["provider"], "fixture": search.get("fixture")}, self.cycle)
+            self.emit("IdeaDiscovered", {"title": idea.get("title"), "source": idea["_source_id"],
+                                         "fixture": bool(search.get("fixture"))})
+        return ideas
+
+    # -------------------------------------------------------------- 4 specify
+    def specify(self, plan, disc):
+        cands = []
+        for idea in disc.get("ideas") or []:
+            base = plan["active_bodies"].get(idea.get("mode"))
+            if not base:
+                self.emit("IdeaRejected", {"title": idea.get("title"), "reason": "unsupported mode"})
+                continue
+            body, notes, locks = compile_idea(idea, base)
+            prov = {"kind": "agent", "method": "online research", "source_id": idea.get("_source_id"),
+                    "source_url": idea.get("source_url"), "publisher": idea.get("publisher"),
+                    "author": idea.get("author"), "published": idea.get("published"), "retrieved": iso(now()),
+                    "unverified_claims": idea.get("unverified_claims") or [], "fixture": bool(disc.get("fixture"))}
+            cands.append({"kind": "new", "body": body, "provenance": prov, "notes": notes, "locks": locks})
+        return cands[:self.b["new_candidates_per_cycle"]]
+
+    # -------------------------------------------------------------- 5 validate (+ dedupe, library records)
+    def validate(self, plan, cands):
+        accepted = []
+        for cd in cands:
+            kind, body, prov, notes, locks = cd["kind"], cd["body"], cd["provenance"], cd["notes"], cd["locks"]
+            v = SS.validate(body, available=available(body["mode"]), policy=self.policy,
+                            active=plan["active_bodies"].get(body["mode"]))
+            if locks and not v["lock_changes"]:
+                v["errors"].append("requires a market/sector gate the locked gates cannot express: "
+                                   + "; ".join(l["requested"] for l in locks))
+                v["ok"] = False
+            if not v["ok"]:
+                self.emit("IdeaRejected", {"name": body.get("name"), "kind": kind, "errors": v["errors"],
+                                           "lock_requests": locks, "provenance": prov})
+                accepted.append({"kind": kind, "name": body.get("name"), "rejected": v["errors"], "lock_requests": locks,
+                                 "provenance": prov})
+                if locks:                               # still shown as a research proposal
+                    seen = self.lib.version(SS.version_hash(body)) or self.lib.find_structure(SS.structure_hash(body))
+                    if seen:
+                        sid, vid = seen["strategy_id"], seen["version_id"]
+                    else:
+                        sid, vid = self.lib.create(body, "research-agent",
+                                                   dict(prov, proposal_only=True, lock_requests=locks),
+                                                   lifecycle="DRAFT", note="proposal: needs lock change")
+                    sg, _ = self.lib.upsert_suggestion(sid, vid, "proposal", body.get("name"),
+                                                       {"label": "INSUFFICIENT", "proposal_only": True,
+                                                        "lock_requests": locks, "errors": v["errors"],
+                                                        "description": SS.describe(body), "provenance": prov,
+                                                        "summary_key": {"proposal": locks}}, locks, self.cycle)
+                    accepted[-1].update(strategy_id=sid, version_id=vid, suggestion=sg, proposal_only=True)
+                continue
+            mine = self.lib.version(SS.version_hash(body))
+            if mine and mine["note"] and self.cycle in mine["note"]:     # created by THIS cycle (a re-run)
+                accepted.append({"kind": kind, "name": body.get("name"), "strategy_id": mine["strategy_id"],
+                                 "version_id": mine["version_id"], "notes": notes, "lock_changes": v["lock_changes"],
+                                 "provenance": prov})
+                continue
+            hit = self.lib.find_structure(SS.structure_hash(body))
+            if hit:
+                self.emit("CandidateDuplicate", {"name": body.get("name"), "same_as": hit["version_id"]},
+                          hit["strategy_id"], hit["version_id"])
+                accepted.append({"kind": kind, "name": body.get("name"), "duplicate_of": hit["version_id"]})
+                continue
+            sid, vid = self.lib.create(body, "research-agent", prov, note=f"{kind} candidate, {self.cycle}")
+            self.emit("CandidateCompiled", {"kind": kind, "notes": notes, "lock_changes": v["lock_changes"]}, sid, vid)
+            accepted.append({"kind": kind, "name": body.get("name"), "strategy_id": sid, "version_id": vid,
+                             "notes": notes, "lock_changes": v["lock_changes"], "provenance": prov})
+        return accepted
+
+    # -------------------------------------------------------------- 6 evaluate (historical replay, bounded)
+    def evaluate(self, plan, accepted):
+        import sf_experiments as X
+        t0 = time.time()
+        done = {e["name"]: e for e in X.registry() if e.get("status") in ("DONE", "FAILED")}
+        baselines, out = {}, []
+        order = sorted([x for x in accepted if x.get("version_id") and not x.get("proposal_only")],
+                       key=lambda x: x["kind"] != "new")
+        for a in order:
+            body = self.lib.body(a["version_id"])
+            mode = body["mode"]
+            sess_ok = [x["session"] for x in plan["sessions"][mode] if x["complete"]]
+            item = {k: a.get(k) for k in ("kind", "name", "strategy_id", "version_id", "notes", "lock_changes",
+                                          "provenance")}
+            if (time.time() - t0) / 60 > self.b["replay_minutes_per_cycle"]:
+                item["evaluation"] = "deferred: replay budget for this cycle used up"
+                out.append(item)
+                continue
+            if not sess_ok:
+                item["evaluation"] = f"not run: no complete {mode} sessions"
+                ev = {"label": "INSUFFICIENT", "replay": None, "limitations": [item["evaluation"]],
+                      "summary_key": {"none": mode}}
+            else:
+                def run(name, b, sid, vid):
+                    if name in done:                     # idempotent: never replay the same run twice
+                        return done[name]
+                    return evaluate(b, self.base_cfg, sess_ok, name, self.runner, sid, vid)
+                if mode not in baselines:
+                    ab = plan["active_bodies"][mode]
+                    baselines[mode] = run(f"{self.cycle}-baseline-{mode}".replace(":", "-"), ab, "active",
+                                          SS.version_hash(ab))
+                self.log(f"evaluating {a['name']} on {len(sess_ok)} sessions")
+                entry = run(f"{self.cycle}-{a['version_id']}".replace(":", "-"), body, a["strategy_id"], a["version_id"])
+                ev = evidence_from(entry, baselines[mode], sess_ok, self.policy["evidence"]["recent_sessions_shown"],
+                                   policy=self.policy)
+                self.emit("EvaluationCompleted" if entry.get("status") == "DONE" else "EvaluationFailed",
+                          {"registry": entry.get("name"), "status": entry.get("status"), "error": entry.get("error")},
+                          a["strategy_id"], a["version_id"])
+            ev.update(kind=a["kind"], description=SS.describe(body), diff=SS.diff(plan["active_bodies"][mode], body),
+                      lock_changes=a.get("lock_changes") or [], notes=a.get("notes") or [],
+                      provenance=a.get("provenance"), data=SS.validate(body, available=available(mode))["data"],
+                      learned_components=LEARNED, limitations=_limitations(mode, plan["sessions"][mode], ev))
+            self.lib.set_evidence(a["strategy_id"], ev["label"])
+            item["evidence"] = ev
+            out.append(item)
+        return out
+
+    # -------------------------------------------------------------- 7 shadow registration (frozen versions)
+    def shadow(self, evaluated):
+        max_shadow = int(self.b.get("max_shadow_strategies", MAX_SHADOW))
+        for it in evaluated:
+            if "evidence" not in it:
+                continue
+            st = self.lib.strategy(it["strategy_id"])
+            if st["lifecycle"] == "SHADOW":             # already registered (re-run)
+                it["shadow"] = "registered"
+                continue
+            n = sum(1 for s in self.lib.strategies(False) if s["lifecycle"] == "SHADOW")
+            if n >= max_shadow:
+                it["shadow"] = f"not registered: {n} strategies already in shadow (budget {max_shadow})"
+                continue
+            self.lib.set_lifecycle(it["strategy_id"], "SHADOW", "research-agent", "frozen for forward shadow evaluation")
+            it["evidence"]["forward"] = {"sessions": 0, "settled": 0, "since": iso(now()), "frozen_at": iso(now())}
+            it["shadow"] = "registered"
+        return evaluated
+
+    # -------------------------------------------------------------- 8 explain (Claude or template)
+    def explain(self, evaluated):
+        for it in evaluated:
+            ev = it.get("evidence")
+            if not ev or ev.get("explanation"):
+                continue
+            try:
+                ev["explanation"] = (self.explainer or template_explanation)(it["name"], ev)
+            except Exception as e:  # noqa: BLE001 -- an explanation is optional; evidence stands on its own
+                ev["explanation"] = template_explanation(it["name"], ev)
+                ev["explanation_error"] = f"{type(e).__name__}: {e}"
+        return evaluated
+
+    # -------------------------------------------------------------- 9 suggest
+    def suggest(self, evaluated):
+        results = []
+        for it in evaluated:
+            ev = it.get("evidence")
+            if not ev:
+                continue
+            body = self.lib.body(it["version_id"])
+            sgid, should = self.lib.upsert_suggestion(it["strategy_id"], it["version_id"],
+                                                      "proposal" if it.get("lock_changes") else it["kind"],
+                                                      body.get("name"), ev, it.get("lock_changes") or [], self.cycle)
+            results.append({"suggestion": sgid, "name": body.get("name"), "label": ev["label"], "notify": should,
+                            "strategy_id": it["strategy_id"], "version_id": it["version_id"]})
+            if should and self.notify:
+                self.notify(f"Stock futures research: new suggestion '{body.get('name')}' ({ev['label']} evidence). "
+                            f"Review: {self.policy['notifications']['link']}/{sgid}")
+        refresh_forward(self.lib, self.policy, self.cycle, self.notify)
+        return results
+
+    def finish(self, disc, accepted, evaluated, results, t0):
+        dsum = {k: v for k, v in (disc or {}).items() if k != "ideas"}
+        dsum["ideas"] = len((disc or {}).get("ideas") or [])
+        dsum["sources"] = len((disc or {}).get("source_ids") or [])
+        out = {"cycle": self.cycle, "discovery": dsum,
+               "candidates": [{k: v for k, v in a.items() if k not in ("validation",)} for a in accepted],
+               "evaluated": [{k: it.get(k) for k in ("name", "version_id", "evaluation", "shadow")} for it in evaluated],
+               "results": results, "learned_components": LEARNED, "minutes": round((time.time() - t0) / 60, 1)}
+        with self.lib.tx() as c:
+            self.lib.emit(c, "ResearchCompleted", {k: out[k] for k in ("cycle", "results", "minutes")}, self.cid)
+            self.lib.put(c, "last_cycle", {"cycle": self.cycle, "finished": iso(now()), "job": self.job["id"]})
+        return out
+
+
+LEARNED = "no learned (trained) components exist in this system; rule-based candidates only"
+
+
+def template_explanation(name, ev):
+    """Deterministic plain-language explanation (mock mode, or when Claude is off)."""
+    r = (((ev.get("replay") or {}).get("metrics") or {}).get("portfolio") or {})
+    b = (((ev.get("baseline") or {}).get("metrics") or {}).get("portfolio") or {})
+    n = len((ev.get("replay") or {}).get("sessions") or [])
+    if not r:
+        return (f"{name}: not evaluated yet ({'; '.join(ev.get('limitations') or [])[:200]}). "
+                "It is technically valid but there is no performance evidence.")
+    return (f"{name}: on {n} recorded session(s) it took {r.get('settled', 0)} trade(s) for a net "
+            f"{r.get('net_pnl', 0):+,.0f} Rs after estimated costs, against {b.get('settled', 0)} trade(s) and "
+            f"{b.get('net_pnl', 0):+,.0f} Rs for the active strategy on the same sessions. Evidence label: "
+            f"{ev.get('label')}. This is in-sample historical replay, not forward results, and too few sessions to "
+            "separate skill from luck.")
+
+
+def refresh_forward(lib, policy, cycle, notify=None):
+    """Update suggestions of strategies in shadow with their forward results."""
     for s in lib.strategies(False):
         if s["lifecycle"] != "SHADOW":
             continue
@@ -620,23 +765,74 @@ def run_cycle(lib, job, base_cfg=None, store=None, runner=None, discover=None, p
         ev = json.loads(sg["evidence"] or "{}")
         since = (ev.get("forward") or {}).get("since")
         fwd = forward_evidence(s["head_version"], since)
-        if fwd["sessions"] != (ev.get("forward") or {}).get("sessions"):
-            ev["forward"] = dict(fwd, frozen_at=(ev.get("forward") or {}).get("frozen_at"))
-            ev["summary_key"] = dict(ev.get("summary_key") or {}, forward_sessions=fwd["sessions"], forward_n=fwd["settled"])
-            ev["label"] = L.evidence_label({"sessions": len((ev.get("replay") or {}).get("sessions") or []),
-                                            "settled": ((((ev.get("replay") or {}).get("metrics") or {}).get("portfolio") or {}).get("settled") or 0)},
-                                           {"sessions": fwd["sessions"], "settled": fwd["settled"]}, policy)
-            _, should = lib.upsert_suggestion(s["id"], s["head_version"], sg["kind"], sg["title"], ev,
-                                              json.loads(sg["lock_changes"] or "[]"), cycle)
-            if should and notify:
-                notify(f"Stock futures research: new forward evidence for '{sg['title']}'. "
-                       f"Review: {policy['notifications']['link']}/{sg['id']}")
-    out = {"cycle": cycle, "discovery": discovered, "candidates": accepted, "results": results,
-           "learned_components": learned, "minutes": round((time.time() - t0) / 60, 1)}
-    with lib.tx() as c:
-        lib.emit(c, "ResearchCompleted", {k: out[k] for k in ("cycle", "discovery", "results", "minutes")}, cid)
-        lib.put(c, "last_cycle", {"cycle": cycle, "finished": iso(now()), "job": job["id"]})
-    return out
+        if fwd["sessions"] == (ev.get("forward") or {}).get("sessions"):
+            continue
+        ev["forward"] = dict(fwd, frozen_at=(ev.get("forward") or {}).get("frozen_at"))
+        ev["summary_key"] = dict(ev.get("summary_key") or {}, forward_sessions=fwd["sessions"], forward_n=fwd["settled"])
+        ev["label"] = L.evidence_label({"sessions": len((ev.get("replay") or {}).get("sessions") or []),
+                                        "settled": ((((ev.get("replay") or {}).get("metrics") or {}).get("portfolio") or {}).get("settled") or 0)},
+                                       {"sessions": fwd["sessions"], "settled": fwd["settled"]}, policy)
+        _, should = lib.upsert_suggestion(s["id"], s["head_version"], sg["kind"], sg["title"], ev,
+                                          json.loads(sg["lock_changes"] or "[]"), cycle)
+        if should and notify:
+            notify(f"Stock futures research: new forward evidence for '{sg['title']}'. "
+                   f"Review: {policy['notifications']['link']}/{sg['id']}")
+
+
+def run_cycle(lib, job, base_cfg=None, store=None, runner=None, discover=None, policy=None, root=None, notify=None,
+              explainer=None):
+    """One research cycle, steps in order (the plain runner; sf_graph.py runs the
+    same steps as a checkpointed LangGraph workflow)."""
+    t0 = time.time()
+    cy = Cycle(lib, job, base_cfg, store, runner, discover, policy, root, notify, explainer)
+    plan = cy.plan()
+    cands = cy.tune(plan)
+    try:
+        disc = cy.discover(plan)
+    except Exception as e:  # noqa: BLE001 -- a failed search is reported, the rest of the cycle continues
+        disc = {"error": f"{type(e).__name__}: {e}", "ideas": []}
+        cy.log(f"discovery failed: {disc['error']}")
+    cands += cy.specify(plan, disc)
+    accepted = cy.validate(plan, cands)
+    evaluated = cy.explain(cy.shadow(cy.evaluate(plan, accepted)))
+    results = cy.suggest(evaluated)
+    return cy.finish(disc, accepted, evaluated, results, t0)
+
+
+def runtime_deps(policy=None):
+    """Discovery + explanation functions for the configured providers."""
+    policy = policy or L.load_policy()
+    explainer = None
+    try:
+        import sf_llm
+        explainer = sf_llm.explainer_for(policy)
+    except ImportError:
+        pass
+    return {"explainer": explainer}
+
+
+def run_job(lib, job, store=None, notify=None, use_graph=None, **kw):
+    """Run a research job: the LangGraph workflow (checkpointed, resumable) when
+    langgraph is installed, else the plain runner. Same steps either way."""
+    import sf_graph as G
+    deps = dict(runtime_deps(effective_policy(lib)), **kw)
+    if use_graph is None:
+        use_graph = G.available() and os.environ.get("SF_USE_GRAPH", "1") != "0"
+    if use_graph:
+        return G.run_research(lib, job, store=store, notify=notify, **deps)
+    return run_cycle(lib, job, store=store, notify=notify, **deps)
+
+
+def effective_policy(lib=None):
+    """research_policy.json with the operator's dashboard overrides (locks,
+    research pause) applied. Overrides live in library.db state."""
+    pol = L.load_policy()
+    if lib is not None:
+        ov = lib.get("policy_overrides") or {}
+        for k, v in (ov.get("locks") or {}).items():
+            pol.setdefault("locks", {})[k] = bool(v)
+        pol["research_paused"] = bool(ov.get("research_paused"))
+    return pol
 
 
 def _limitations(mode, sessions, ev):
@@ -690,12 +886,13 @@ def worker(lib=None, poll_s=20, once=False):
                 return None
             time.sleep(poll_s)
             continue
-        job = lib.claim("research_cycle", name) or lib.claim("replay", name)
+        paused = effective_policy(lib).get("research_paused")
+        job = (None if paused else lib.claim("research_cycle", name)) or lib.claim("replay", name)
         if job:
             try:
                 store = Store(os.environ.get("SF_DB", sf_api.DB_DEFAULT))
                 if job["kind"] == "research_cycle":
-                    res = run_cycle(lib, job, store=store, notify=send)
+                    res = run_job(lib, job, store=store, notify=send)
                 else:
                     res = run_replay_job(lib, job)
                 lib.finish(job["id"], True, res)

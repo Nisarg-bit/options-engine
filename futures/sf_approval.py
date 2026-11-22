@@ -188,3 +188,60 @@ def deactivate(lib, store, strategy_id, now, actor, to="DISABLED"):
             lib._force_lifecycle(c, strategy_id, to, f"removed from active use by {actor}")
         lib.emit(c, "StrategyDeactivated", {"actor": actor, "after": after}, strategy_id=strategy_id)
     return {"applied": True, "active": after}
+
+
+def apply_decision(lib, store, base_cfg, now, suggestion_id, decision, actor, available=None, policy=None):
+    """The deterministic work behind one user decision on a suggestion. Used by
+    the approval workflow (sf_graph, after its durable interrupt) and directly by
+    the API when the graph runtime is not installed. Returns (ok, result).
+
+    Idempotent per decision["idem"]: the approval id is stored before activation,
+    so a step re-run after a crash reuses it and activate() returns the recorded
+    activation instead of applying twice."""
+    act = (decision.get("action") or "").upper()
+    s = lib.suggestion(suggestion_id)
+    if s is None:
+        return False, "no such suggestion"
+    idem = decision.get("idem")
+    if act in ("CONTINUE", "DISMISS"):
+        st = "CONTINUE" if act == "CONTINUE" else "DISMISSED"
+        lib.decide(suggestion_id, st, actor, decision.get("note"), decision.get("reconsider") or "on_new_evidence")
+        return True, {"status": st}
+    if act == "EDIT_COPY":
+        key = f"decision:{idem}:copy" if idem else None
+        prev = lib.get(key) if key else None
+        if prev:
+            return True, prev
+        nsid, vid = lib.duplicate(s["strategy_id"], actor, None, s["version_id"])
+        res = {"strategy_id": nsid, "version_id": vid}
+        if key:
+            with lib.tx() as c:
+                lib.put(c, key, res)
+        return True, res
+    if act in ("DISABLE", "ARCHIVE"):
+        to = "DISABLED" if act == "DISABLE" else "ARCHIVED"
+        st = lib.strategy(s["strategy_id"])
+        if st and st["lifecycle"] == "ACTIVE":
+            return True, deactivate(lib, store, s["strategy_id"], now, actor, to)
+        try:
+            lib.set_lifecycle(s["strategy_id"], to, actor, decision.get("note") or "")
+        except (ValueError, PermissionError) as e:
+            return False, str(e)
+        return True, {"lifecycle": to}
+    if act not in ("REPLACE", "ALONGSIDE"):
+        return False, "action must be REPLACE, ALONGSIDE, CONTINUE, DISMISS, EDIT_COPY, DISABLE or ARCHIVE"
+    body = lib.body(s["version_id"])
+    try:
+        key = f"decision:{idem}:approval" if idem else None
+        aid = lib.get(key) if key else None
+        if not aid:
+            aid = record_approval(lib, suggestion_id, act, decision.get("mode") or body["mode"], actor,
+                                  decision.get("evidence_hash"), decision.get("lock_changes_approved") or [],
+                                  decision.get("priority"), decision.get("note"))
+            if key:
+                with lib.tx() as c:
+                    lib.put(c, key, aid)
+        res = activate(lib, store, aid, base_cfg, now, actor, available, policy)
+        return True, dict(res, approval=aid)
+    except ActivationRefused as e:
+        return False, str(e)
