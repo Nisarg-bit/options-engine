@@ -606,6 +606,40 @@ def publish_fut_candles(dry=False):
     return f"candles {len(moved)} futures {len(json.dumps(moved, default=str)) / 1024:.1f}KB"
 
 
+# Index Agent Desk (service/agentdesk_api.py): a READ-ONLY model of the agents
+# and paper books that already run. Written OUTSIDE /live, so only visitors who
+# open the desk download it: /agentdesk/index (summaries, capabilities) and
+# /agentdesk/runs/<run> (one run's evidence, fetched when that run is opened).
+# Only parts whose bytes changed are written.
+AGENTDESK = "/agentdesk"
+AGENTDESK_EVERY = 60
+_desk_seen = {}
+
+
+def publish_agentdesk(dry=False):
+    try:
+        import agentdesk_api
+    except ImportError:
+        return ""
+    idx, runs = agentdesk_api.publish()
+    moved = {}
+    h = hashlib.sha1(json.dumps({k: v for k, v in idx.items() if k != "generated"}, sort_keys=True,
+                                default=str).encode()).hexdigest()
+    if _desk_seen.get("index") != h:
+        moved["index"] = scrub(idx)
+        _desk_seen["index"] = h
+    for key, body in runs.items():
+        hh = hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+        if _desk_seen.get(key) != hh:
+            moved[f"runs/{key}"] = scrub(body)
+            _desk_seen[key] = hh
+    if not moved:
+        return ""
+    if not dry:
+        db().reference(AGENTDESK).update(moved)
+    return f"agentdesk {len(moved)} parts {len(json.dumps(moved, default=str)) / 1024:.1f}KB"
+
+
 def cycle(state, dry=False, force=False):
     """Recompute whichever nodes are due; write only the ones that moved."""
     now = time.time()
@@ -672,6 +706,37 @@ def cycle(state, dry=False, force=False):
         took = time.time() - t0
         if first or took > SLOW_NODE_S:
             print(f"{'first pass' if first else 'slow node'}: candles took {took:.1f}s", flush=True)
+    # Index options agents (tracking/oa_agents.py): NIFTY, BANKNIFTY, SENSEX on the
+    # paper book's rules, as agents with their own ledger, alongside the paper book.
+    if force or now - state.get("_options_agents", 0) >= 60 * mult:
+        state["_options_agents"] = now
+        t0 = time.time()
+        try:
+            import oa_agents
+            line = bounded("options_agents", oa_agents.run_step)
+            if isinstance(line, str) and line:
+                done.append(line)
+        except ImportError:
+            pass
+        except Exception:
+            traceback.print_exc()
+        took = time.time() - t0
+        if first or took > SLOW_NODE_S:
+            print(f"{'first pass' if first else 'slow node'}: options_agents took {took:.1f}s", flush=True)
+    if force or now - state.get("_agentdesk", 0) >= AGENTDESK_EVERY * mult:
+        state["_agentdesk"] = now
+        t0 = time.time()
+        try:
+            line = bounded("agentdesk", lambda: publish_agentdesk(dry=dry))
+            if isinstance(line, str) and line:
+                done.append(line)
+            elif isinstance(line, dict) and line.get("error"):
+                print(f"agentdesk: {line.get('error')}", flush=True)
+        except Exception:
+            traceback.print_exc()
+        took = time.time() - t0
+        if first or took > SLOW_NODE_S:
+            print(f"{'first pass' if first else 'slow node'}: agentdesk took {took:.1f}s", flush=True)
     if first:
         print(f"first pass: total {time.time() - t_pass:.1f}s", flush=True)
 

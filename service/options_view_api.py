@@ -50,43 +50,91 @@ def market_breadth_flow(day):
         return None, None
 
 
-def one_index(und, day, breadth_ratio, flow_ratio, vix_pct, day_sigma_pct):
+# The index series each underlying's view reads. SENSEX (BSE) is here for the options
+# agents (tracking/oa_agents.py); the Options page itself still lists INDICES only.
+INDEX_SYMBOL = dict(INDICES, SENSEX="SENSEX")
+
+
+def gather_inputs(und, day, breadth_ratio, flow_ratio, vix_pct, day_sigma_pct):
+    """Every input one index's view uses, gathered once (the options agents' market-data step)."""
     import api
     st = api.api_structures(underlying=und)
     an = api.api_analytics(underlying=und)
     spot = st.get("spot")
-    bars = index_bars(day, INDICES[und])
-    ret = or_hi = or_lo = hi = lo = last = None
+    sym = INDEX_SYMBOL[und]
+    bars = index_bars(day, sym)
+    ret = or_hi = or_lo = hi = lo = last = pc = None
     if bars is not None:
         last = float(bars["close"].iloc[-1])
-        pc = prev_index_close(day, INDICES[und])
+        pc = prev_index_close(day, sym)
         ret = (last / pc - 1) * 100 if pc else None
         first = bars.head(OR_MINUTES)
         if len(bars) > OR_MINUTES:
             or_hi, or_lo = float(first["high"].max()), float(first["low"].min())
         hi, lo = float(bars["high"].max()), float(bars["low"].min())
     lv = an.get("levels") or {}
-    sup, res = lv.get("support"), lv.get("resistance")
-    ref = last or spot
-    inside = (sup < ref < res) if (sup and res and ref) else None
-    parts = {
-        "trend": RG.trend_score(ret, day_sigma_pct),
-        "opening_range": RG.opening_range_score(last, or_hi, or_lo),
-        "breadth": None if breadth_ratio is None else max(-1.0, min(1.0, breadth_ratio)),
-        "flow": None if flow_ratio is None else max(-1.0, min(1.0, flow_ratio)),
-        "oi_flow": RG.oi_flow_score((an.get("pcr") or {}).get("pcr_oi_change")),
+    return {"underlying": und, "index_symbol": sym, "spot": spot, "last": last, "prev_close": pc, "ret_pct": ret,
+            "or_high": or_hi, "or_low": or_lo, "day_high": hi, "day_low": lo,
+            "support": lv.get("support"), "resistance": lv.get("resistance"),
+            "pcr_oi": (an.get("pcr") or {}).get("pcr_oi"), "pcr_oi_change": (an.get("pcr") or {}).get("pcr_oi_change"),
+            "max_pain": an.get("max_pain"), "breadth_ratio": breadth_ratio, "flow_ratio": flow_ratio,
+            "vix_pct": vix_pct, "day_sigma_pct": day_sigma_pct, "rich_ratio": st.get("ratio"),
+            "catalogue": st.get("catalogue"), "expiry": st.get("expiry"), "dte": st.get("dte"), "lot": st.get("lot"),
+            "as_of": st.get("as_of")}
+
+
+def parts_from(i):
+    """The five direction inputs, exactly as the Options page scores them."""
+    return {
+        "trend": RG.trend_score(i["ret_pct"], i["day_sigma_pct"]),
+        "opening_range": RG.opening_range_score(i["last"], i["or_high"], i["or_low"]),
+        "breadth": None if i["breadth_ratio"] is None else max(-1.0, min(1.0, i["breadth_ratio"])),
+        "flow": None if i["flow_ratio"] is None else max(-1.0, min(1.0, i["flow_ratio"])),
+        "oi_flow": RG.oi_flow_score(i["pcr_oi_change"]),
     }
-    v = RG.view(parts, inside_walls=inside, used=RG.range_used(hi, lo, ref, day_sigma_pct),
-                vix_pct=vix_pct, rich_ratio=st.get("ratio"), catalogue=st.get("catalogue"),
-                capital=CAPITAL, risk_pct=RISK_PCT)
-    v.update({"spot": spot, "last": last, "chg_pct": None if ret is None else round(ret, 2),
-              "expiry": st.get("expiry"), "dte": st.get("dte"), "lot": st.get("lot"),
-              "support": sup, "resistance": res, "max_pain": an.get("max_pain"),
-              "pcr_oi": (an.get("pcr") or {}).get("pcr_oi"),
-              "pcr_oi_change": (an.get("pcr") or {}).get("pcr_oi_change"),
-              "opening_range": None if or_hi is None else [or_lo, or_hi],
-              "as_of": st.get("as_of")})
+
+
+def walls_from(i):
+    ref = i["last"] or i["spot"]
+    sup, res = i["support"], i["resistance"]
+    inside = (sup < ref < res) if (sup and res and ref) else None
+    return inside, RG.range_used(i["day_high"], i["day_low"], ref, i["day_sigma_pct"])
+
+
+def view_from_inputs(i):
+    inside, used = walls_from(i)
+    v = RG.view(parts_from(i), inside_walls=inside, used=used, vix_pct=i["vix_pct"], rich_ratio=i["rich_ratio"],
+                catalogue=i["catalogue"], capital=CAPITAL, risk_pct=RISK_PCT)
+    v.update({"spot": i["spot"], "last": i["last"], "chg_pct": None if i["ret_pct"] is None else round(i["ret_pct"], 2),
+              "expiry": i["expiry"], "dte": i["dte"], "lot": i["lot"],
+              "support": i["support"], "resistance": i["resistance"], "max_pain": i["max_pain"],
+              "pcr_oi": i["pcr_oi"], "pcr_oi_change": i["pcr_oi_change"],
+              "opening_range": None if i["or_high"] is None else [i["or_low"], i["or_high"]],
+              "as_of": i["as_of"]})
     return v
+
+
+def one_index(und, day, breadth_ratio, flow_ratio, vix_pct, day_sigma_pct):
+    return view_from_inputs(gather_inputs(und, day, breadth_ratio, flow_ratio, vix_pct, day_sigma_pct))
+
+
+def shared_inputs():
+    """The market-wide inputs every index shares (session, VIX percentile, breadth, flow)."""
+    import api
+    import pulse_api as PA
+    day = api.latest_session()
+    vix = PA.vix_history()
+    try:
+        vb = index_bars(day, "INDIA VIX")
+        vlast = float(vb["close"].iloc[-1]) if vb is not None else None
+    except Exception:  # noqa: BLE001
+        vlast = None
+    if not vlast:
+        vlast = vix[-1] if vix else None
+    vpct = MP.vix_percentile(vix, vlast)
+    b, f = market_breadth_flow(day)
+    return {"day": day, "vix_last": vlast, "vix_pct": vpct, "day_sigma": vlast / (252 ** 0.5) if vlast else None,
+            "breadth": b, "flow": f}
 
 
 @router.get("/api/options_view")

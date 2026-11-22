@@ -1726,6 +1726,7 @@ import pulse_api                                             # noqa: E402
 import options_view_api                                      # noqa: E402
 import paper_book_api                                        # noqa: E402
 import term_api                                              # noqa: E402
+import agentdesk_api                                         # noqa: E402  (read-only Index Agent Desk)
 
 app.include_router(series_api.router)
 app.include_router(daytrade_api.router)
@@ -1733,6 +1734,7 @@ app.include_router(pulse_api.router)
 app.include_router(options_view_api.router)
 app.include_router(paper_book_api.router)
 app.include_router(term_api.router)
+app.include_router(agentdesk_api.router)
 try:                                                         # stock-futures paper system (futures/)
     import sf_api                                            # noqa: E402
     app.include_router(sf_api.make_router())
