@@ -210,6 +210,21 @@ CONSUMES = {"1-market-regime": ("ScanRequested",), "2-sector-ranking": ("RegimeC
             "5-futures-entry": ("CandidateVerified", "ApprovalDecided", "OrderFilled"), "7-paper-exit": ("ExitIntent",)}
 
 
+def _reason_key(r):
+    """Group entry rejections by rule: numbers, symbols and contract names removed."""
+    import re
+    t = str(r or "")
+    m = re.match(r"exit plan: opening-range stop is [\d.]+% away, beyond the hard limit of ([\d.]+)%", t)
+    if m:
+        return f"stop beyond the {m.group(1)}% hard limit"
+    if re.match(r"contract: \S+: spread [\d.]+ ticks > ([\d.]+)", t):
+        return f"futures spread wider than {re.match(r'.*> ([\d.]+)', t).group(1)} ticks"
+    t = re.sub(r"\s*[A-Z0-9&-]{3,}FUT:?", "", t)
+    t = re.sub(r"\d+(\.\d+)?", "N", t)
+    t = t.split(" -- ")[0].replace("limit: ", "").replace(" limit N reached", " limit reached")
+    return t[:80]
+
+
 def _check(c):
     """One recorded check, normalised. Units are only shown when the record has them."""
     if "metric" in c:
@@ -552,6 +567,32 @@ def _sf_run(scan, evs, consumed, failures, trades, orders, fills, strategy):
                 nodes[a]["reason"] = f"Not reached: the run stopped at {stop_agent}"
             if a == stop_agent:
                 after = True
+    # The real blocker. Verification and entry loop: entry rejects a verified candidate,
+    # verification tries the next one, and when the list runs out VERIFICATION writes the
+    # stop event. If any candidate passed verification and entry rejected it, the entry
+    # agent was the blocker; say so, and keep the recorded stop event visible.
+    effective_stop = stop_agent
+    blocker_reason = None
+    n_ver = len(by_type.get("CandidateVerified", []))
+    if stop_agent == "4-desk-verification" and n_ver and rej and not sub:
+        effective_stop = "5-futures-entry"
+        groups = {}
+        for _, rp in rej:
+            key = _reason_key(rp.get("reason"))
+            groups.setdefault(key, []).append(rp.get("symbol"))
+        parts = [f"{k} ({', '.join(str(x) for x in v[:4])}{'…' if len(v) > 4 else ''})" for k, v in
+                 sorted(groups.items(), key=lambda kv: -len(kv[1]))]
+        blocker_reason = f"{n_ver} candidate(s) passed verification, then entry rejected them: " + "; ".join(parts[:3])
+        nv = nodes["4-desk-verification"]
+        n_fail = sum(1 for _, vp in by_type.get("VerificationResult", []) if vp.get("status") != "PASS")
+        nv["status"] = "completed"
+        nv["reason"] = (f"{n_ver} candidate(s) passed verification and {n_fail} failed. When no candidate was left "
+                        "it recorded the run's stop event (the entry agent was the blocker).")
+        ne = nodes["5-futures-entry"]
+        ne["status"] = "rejected"
+        ne["reason"] = f"Rejected every verified candidate: " + "; ".join(parts[:3])
+        ne["stop"] = {"stage": "entry (effective)", "reason": blocker_reason,
+                      "recorded_by": "4-desk-verification", "recorded_reason": stop_payload.get("reason")}
     # an agent whose input was consumed but who left no output and no failure: completed without output
     for a, n in nodes.items():
         if n.get("error"):
@@ -582,7 +623,7 @@ def _sf_run(scan, evs, consumed, failures, trades, orders, fills, strategy):
     outcome = ("trade" if trades else "no_trade")
     if trades and not closed:
         outcome = "position_open"
-    reason = (stop_payload.get("reason") if stop else
+    reason = (blocker_reason or stop_payload.get("reason") if stop else
               (f"Paper trade {trades[0]['trade_id']}" if trades else "Run in progress" if scan["status"] == "RUNNING"
                else "No stop reason recorded"))
     cand_syms = sorted({c.get("symbol") for c in (nodes["3-stock-screening"].get("candidates") or []) if c.get("symbol")})
@@ -590,7 +631,7 @@ def _sf_run(scan, evs, consumed, failures, trades, orders, fills, strategy):
     return {"run_id": scan["scan_id"], "workflow": f"sf-{scan['mode']}", "horizon": scan["mode"],
             "market": "STOCKS", "instrument": "futures", "started": scan["started"], "updated": scan["updated"],
             "status": scan["status"], "outcome": outcome, "outcome_reason": reason,
-            "stopped_at": stop_agent, "strategy": strategy, "symbols": cand_syms,
+            "stopped_at": effective_stop, "recorded_stop_by": stop_agent, "strategy": strategy, "symbols": cand_syms,
             "contract": contract, "nodes": nodes, "handoffs": handoffs, "timeline": timeline[:80], "trade": trade,
             "signal": {"direction": (trade or {}).get("direction"), "basis": "candidate direction (market signal)"}
             if trade else None}

@@ -341,3 +341,35 @@ def test_agent_pilot_calls_feed_says_which_agent_decided_what(engine_root):
     assert A.call_chip("OrderFilled", {"purpose": "CLOSE"}) == "exit"
     assert A.call_chip("VerificationResult", {"status": "FAIL"}) == "fail"
     assert A.call_chip("RegimeClassified", {"permitted": []}) == "stop"
+
+
+def test_the_real_blocker_is_named_when_entry_rejects_verified_candidates(tmp_path):
+    """Verification writes the stop event when its list runs out, but if a candidate
+    passed verification and entry rejected it, the entry agent was the blocker."""
+    root = str(tmp_path)
+    os.makedirs(os.path.join(root, "data", "futures"))
+    s = Store(os.path.join(root, "data", "futures", "futures.db"))
+    now = datetime(2026, 11, 20, 14, 30, tzinfo=IST)
+    s.put_config(F.demo_config(), now, "test")
+    sid = "intraday-X"
+    with s.tx() as c:
+        c.execute("INSERT INTO scans(scan_id,mode,config_version,status,started,updated,body) VALUES(?,?,?,?,?,?,?)",
+                  (sid, "intraday", 1, "STOPPED", now.isoformat(), now.isoformat(), "{}"))
+        kw = dict(mode="intraday", scan_id=sid, config_version=1)
+        s.emit(c, "VerificationResult", "4-desk-verification", now, {"status": "PASS", "symbol": "CANBK", "checks": []},
+               event_id=f"{sid}:v1", **kw)
+        s.emit(c, "CandidateVerified", "4-desk-verification", now, {"candidate": {"symbol": "CANBK"}, "rank": 0},
+               event_id=f"{sid}:ok1", **kw)
+        s.emit(c, "CandidateRejected", "5-futures-entry", now, {"symbol": "CANBK", "rank": 0, "reason":
+               "exit plan: opening-range stop is 3.10% away, beyond the hard limit of 2.5%"}, event_id=f"{sid}:r1", **kw)
+        s.emit(c, "VerificationResult", "4-desk-verification", now, {"status": "FAIL", "symbol": "SBIN", "checks": []},
+               event_id=f"{sid}:v2", **kw)
+        s.emit(c, "ScanStopped", "4-desk-verification", now, {"stage": "verification",
+               "reason": "no candidate could be entered (CANBK REJECTED, SBIN FAIL)"}, event_id=f"{sid}:stopped", **kw)
+    run = A.run_detail(sid, root=root)
+    assert run["stopped_at"] == "5-futures-entry" and run["recorded_stop_by"] == "4-desk-verification"
+    assert "passed verification, then entry rejected them" in run["outcome_reason"]
+    assert "stop beyond the 2.5% hard limit (CANBK)" in run["outcome_reason"]
+    assert run["nodes"]["4-desk-verification"]["status"] == "completed"
+    assert run["nodes"]["5-futures-entry"]["status"] == "rejected"
+    assert run["nodes"]["5-futures-entry"]["stop"]["recorded_reason"].startswith("no candidate could be entered")
