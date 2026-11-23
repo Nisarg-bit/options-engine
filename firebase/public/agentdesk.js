@@ -147,7 +147,7 @@ async function paint(){
     if(S.stock){ body.innerHTML=capHtml+`<div class="ad-empty">No recorded runs involving ${esc(S.stock)} in the published window.</div>`; bind(); return; }
     const states=Object.fromEntries((w.agents||[]).map(a=>[a.id,'notrun']));
     const alt=wfsFor().filter(x=>x.id!==w.id&&(x.runs||[]).length);
-    body.innerHTML=capHtml+`<div class="ad-note ad-n">No run of <b>${esc(w.name)}</b> is recorded yet. ${w.id.startsWith('oa-')?'The options agents start at 10:15 IST on the next trading session; until then the graph shows their structure only.':''}
+    body.innerHTML=capHtml+`<div class="ad-note ad-n">No run of <b>${esc(w.name)}</b> is recorded yet. ${w.id.startsWith('oa-')?'The options agents start at 09:30 IST on the next trading session; until then the graph shows their structure only.':''}
       ${alt.length?` Recorded runs exist in: ${alt.map(x=>`<button class="ad-link" data-wfgo="${esc(x.id)}">${esc(x.name)}</button>`).join(', ')}.`:''}</div>
       <div class="ad-work"><div class="ad-gwrap"><div class="ad-gbar"><b>${esc(w.name)}</b> · structure (no run yet)</div>${graph(w,states,[],{})}
       <div class="ad-replay">Lines are the configured hand-offs between these agents. They turn solid once a run records them.</div></div>

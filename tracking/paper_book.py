@@ -1,6 +1,7 @@
 """The Rs 20 lakh paper book: the trading agent's first step.
 
-Every trading day at ENTRY (10:15 IST), for NIFTY and BANKNIFTY, it takes the
+Every trading day from ENTRY (09:30 IST, once the 15-minute opening range has
+formed) until LAST_ENTRY (15:00), for NIFTY and BANKNIFTY, it takes the
 top strategy card from the Options page (quant/regime.py via
 /api/options_view). When the view is unclear it takes the leading side's card
 anyway and marks the trade `weak`. The same entry is logged in two books that
@@ -28,8 +29,10 @@ OUT = os.path.join(project_paths.ROOT, "data", "paper_book.json")
 CAPITAL = 2_000_000
 BOOKS = ("intraday", "hold")
 INDICES = ("NIFTY", "BANKNIFTY")
-ENTRY = dtime(10, 15)
-LAST_ENTRY = dtime(14, 30)        # a missed 10:15 (restart, no data) may still enter until here
+# Entry window changed 23 Nov 2026 (was 10:15-14:30), at the user's request: from 09:30, after the
+# first 15 minutes form the opening range the view uses, until 15:00, leaving time before the 15:15 exit.
+ENTRY = dtime(9, 30)
+LAST_ENTRY = dtime(15, 0)         # no data at 09:30 (restart, thin chain): retried each minute until here
 CLOSE = dtime(15, 15)
 TARGET_OF_MAX_PROFIT = 0.5
 STOP_OF_MAX_LOSS = 0.5

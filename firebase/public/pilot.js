@@ -197,7 +197,7 @@ function skyView(w,run,sum,det){
   const head=`<div class="ap-skyhead"><h2>Agent constellation</h2><p>${esc(flow)} · click an agent to see what it decided</p>
      <div class="ap-runline">${sum?`${esc(ist(sum.started,true))} · ${esc(outcome(sum))}${S.pinned?` <button class="ap-link-btn" data-live>back to latest</button>`:''}`:'No run recorded yet for this workflow'}</div></div>`;
   const feed=grouped(feedCalls()).slice(0,7);
-  const feedHtml=`<div class="ap-feed" aria-label="Latest agent calls"><h3 class="ap-feedh">Latest calls</h3>${feed.length?feed.map(callLine).join(''):`<div class="ap-callline ap-quiet">No agent calls recorded yet${w.id.startsWith('oa-')?': the options agents start at 10:15 IST on trading days':''}.</div>`}
+  const feedHtml=`<div class="ap-feed" aria-label="Latest agent calls"><h3 class="ap-feedh">Latest calls</h3>${feed.length?feed.map(callLine).join(''):`<div class="ap-callline ap-quiet">No agent calls recorded yet${w.id.startsWith('oa-')?': the options agents start at 09:30 IST on trading days':''}.</div>`}
      ${feed.length?`<button class="ap-link-btn" data-view="calls">all calls →</button>`:''}</div>`;
   const insp=S.agent?inspector(w,run,S.agent):'';
   return `<div class="ap-sky-wrap">${head}<div class="ap-skygrid">${feedHtml}<div class="ap-skycell">${NARROW()?orbList(w,states):sky(w,states,run?.handoffs)}${insp}</div></div></div>`;

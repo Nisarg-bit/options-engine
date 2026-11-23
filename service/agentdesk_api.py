@@ -767,7 +767,7 @@ def _pb_run(und, d, day, skip, all_trades):
     trade_objs = [_pb_trade(t, und) for t in day]
     outcome = "no_trade" if not day else ("position_open" if opens else "trade")
     return {"run_id": f"pb:{und}:{d}", "workflow": f"pb-{und}", "horizon": "intraday+hold", "market": und,
-            "instrument": "options", "started": (t0 or {}).get("opened") or f"{d}T10:15:00+05:30", "updated": None,
+            "instrument": "options", "started": (t0 or {}).get("opened") or f"{d}T09:30:00+05:30", "updated": None,
             "status": "OPEN" if opens else "DONE", "outcome": outcome,
             "outcome_reason": (skip or {}).get("reason") if not day else f"{len(day)} paper trade(s)",
             "strategy": {"name": f"Paper book: {(t0 or {}).get('label') or 'no card'}",
@@ -872,7 +872,7 @@ def _dt_run(und, r):
 # ====================================================================== index options agents (tracking/oa_agents.py)
 
 OA_AGENTS = [
-    ("scheduler", "Scheduler", "Starts one attempt per index each minute between 10:15 and 14:30 until the index has today's trade."),
+    ("scheduler", "Scheduler", "Starts one attempt per index each minute between 09:30 and 15:00 until the index has today's trade."),
     ("1-market-data", "Market data", "Gathers the index bars, option chain levels, PCR, VIX percentile, F&O breadth and money flow, "
                                      "and the priced strategy catalogue (the Options page's inputs)."),
     ("2-direction", "Direction", "Scores trend, opening range, breadth, money flow and OI flow and combines them (quant/regime.direction)."),

@@ -142,10 +142,10 @@ def test_no_view_and_unsized_cards_stop_with_the_paper_books_reasons(tmp_path):
     assert old_reasons["BANKNIFTY"] in body["BANKNIFTY"]["reason"]
     e.step(at("10:16"))
     assert len(e.store.q("SELECT * FROM scans WHERE mode='NIFTY'")) == 2   # one attempt per minute
-    e.step(at("14:30"))
+    e.step(at("15:00"))
     finals = e.store.q("SELECT body FROM scans WHERE mode='NIFTY' AND json_extract(body,'$.final')=1")
     assert finals
-    e.step(at("14:30"))
+    e.step(at("15:00"))
     assert len(e.store.q("SELECT * FROM scans WHERE mode='NIFTY'")) == 3   # a final 'no entry' ends the day
 
 

@@ -407,7 +407,7 @@ class OptionsEngine:
 
     # ------------------------------------------------------------ runs
     def schedule(self, now):
-        """The paper book's entry rule: between 10:15 and 14:30, one attempt per
+        """The paper book's entry rule: between 09:30 and 15:00, one attempt per
         minute per index until it has today's trade or a final 'no entry'."""
         if not (PB.ENTRY <= now.time() <= PB.LAST_ENTRY):
             return []
