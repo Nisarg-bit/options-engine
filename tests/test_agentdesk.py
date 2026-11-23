@@ -324,3 +324,20 @@ def test_publisher_writes_only_what_changed(engine_root, monkeypatch):
     first = P.publish_agentdesk(dry=True)
     assert first.startswith("agentdesk")
     assert P.publish_agentdesk(dry=True) == ""                                     # nothing moved: nothing written
+
+
+def test_agent_pilot_calls_feed_says_which_agent_decided_what(engine_root):
+    root, *_ = engine_root
+    idx = A.build(root=root)
+    wf = next(w for w in idx["workflows"] if w["id"] == "sf-intraday")
+    calls = wf["calls"]
+    assert calls and len(calls) <= A.CALLS_PER_WORKFLOW
+    agents = {a["id"] for a in wf["agents"]}
+    assert all(c["agent"] in agents | {"paper_broker", "scheduler"} for c in calls)       # every call names its agent
+    assert all(c["chip"] in ("ok", "fail", "stop", "trade", "exit", "error") for c in calls)
+    assert [c["at"] for c in calls] == sorted((c["at"] for c in calls), reverse=True)     # newest first
+    runs = {r["run_id"] for r in wf["runs"]}
+    assert all(c["run_id"] in runs for c in calls)                                       # each call opens its own run
+    assert A.call_chip("OrderFilled", {"purpose": "CLOSE"}) == "exit"
+    assert A.call_chip("VerificationResult", {"status": "FAIL"}) == "fail"
+    assert A.call_chip("RegimeClassified", {"permitted": []}) == "stop"

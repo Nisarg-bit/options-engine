@@ -266,6 +266,24 @@ def _event_text(t, p, ev):
     return f"{t} ({s})"
 
 
+def call_chip(t, p=None):
+    """A one-word status for one recorded call (the Agent Pilot feed). From the record only."""
+    p = p or {}
+    if t in ("ScanStopped", "RunStopped", "CandidateRejected", "EntrySkipped"):
+        return "stop"
+    if t == "VerificationResult":
+        return "ok" if p.get("status") == "PASS" else "fail"
+    if t == "RegimeClassified":
+        return "ok" if p.get("permitted") else "stop"
+    if t in ("EntryOrderSubmitted", "OrderFilled", "PositionOpened"):
+        return "exit" if p.get("purpose") == "CLOSE" else "trade"
+    if t in ("ExitIntent", "ExitClaimed", "ExitOrderSubmitted", "PositionClosed"):
+        return "exit"
+    if t in ("ExitUnresolved", "MonitorError"):
+        return "error"
+    return "ok"
+
+
 def _small(p, keep=None, depth=0):
     """Keep payloads readable and Firebase-sized: shallow, trimmed."""
     if isinstance(p, dict):
@@ -364,7 +382,7 @@ def _sf_run(scan, evs, consumed, failures, trades, orders, fills, strategy):
         prod = e["producer"]
         item = {"event_id": e["event_id"], "seq": e["seq"], "type": e["type"], "at": e["processed_time"],
                 "event_time": e["event_time"], "trade_id": e["trade_id"], "text": _event_text(e["type"], p, e)}
-        timeline.append(dict(item, agent=prod))
+        timeline.append(dict(item, agent=prod, chip=call_chip(e["type"], p)))
         ref = {"event_id": e["event_id"], "type": e["type"], "at": e["processed_time"], "from": prod}
         if prod in nodes:
             nodes[prod]["outputs"].append(ref)
@@ -898,6 +916,7 @@ def _oa_run(und, sc, evs, cons, fails, trades, fills, orders, cfg):
         prod = e["producer"]
         ref = {"event_id": e["event_id"], "type": e["type"], "at": e["processed_time"], "from": prod}
         timeline.append({"event_id": e["event_id"], "type": e["type"], "at": e["processed_time"], "agent": prod,
+                         "chip": call_chip(e["type"], pl),
                          "trade_id": e["trade_id"], "text": _oa_text(e["type"], pl)})
         if prod in nodes:
             nodes[prod]["outputs"].append(ref)
@@ -1159,6 +1178,25 @@ def summary(r):
     return s
 
 
+CALLS_PER_WORKFLOW = 60
+
+
+def recent_calls(runs, n=CALLS_PER_WORKFLOW):
+    """The newest recorded agent calls across this workflow's runs: who decided what, when."""
+    out = []
+    for r in runs:
+        for k, t in enumerate(r.get("timeline") or []):
+            txt = t.get("text") or ""
+            chip = t.get("chip") or ("stop" if txt.startswith("No entry") or "stopped" in txt.lower() else
+                                     "exit" if txt.lower().startswith(("exit", "intraday book: exit", "hold book: exit")) or " exit " in txt else "ok")
+            out.append({"at": t.get("at"), "agent": t.get("agent"), "run_id": r["run_id"], "chip": chip,
+                        "text": txt[:180], "trade_id": t.get("trade_id"), "_k": (str(t.get("at") or ""), k)})
+    out.sort(key=lambda x: x["_k"], reverse=True)          # time, then record order within a run
+    for x in out:
+        x.pop("_k", None)
+    return out[:n]
+
+
 def _wf(id_, name, market, instrument, horizons, agents, edges, runs, meta, extra=None):
     runs = sorted(runs, key=lambda r: r.get("started") or "", reverse=True)
     keep = {r["run_id"] for r in runs[:DETAILS_PER_WORKFLOW if id_.startswith(("sf-", "oa-")) else 10]}
@@ -1168,6 +1206,7 @@ def _wf(id_, name, market, instrument, horizons, agents, edges, runs, meta, extr
                  "agents": [{"id": a, "name": n, "description": d} for a, n, d in agents],
                  "edges": [{"from": f, "to": t, "via": v, "kind": k} for f, t, v, k in edges],
                  "runs": [dict(summary(r), detail=r["run_id"] in keep) for r in runs],
+                 "calls": recent_calls(runs),
                  "_details": {r["run_id"]: r for r in runs if r["run_id"] in keep},
                  "meta": meta}, **(extra or {}))
 
