@@ -1,0 +1,9 @@
+[Unit]
+Description=Stock-futures Time Machine every 3 minutes, 09:30-15:30 IST Mon-Fri (times below are UTC)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 04..09:00/3:30
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

@@ -114,6 +114,9 @@ CADENCE = {"ticker": 5, "health": 30, "chain": 15, "structures": 15,
            "paper_book": 60,
            # Stock-futures paper system (futures/): a read of its SQLite state.
            "futures": 60,
+           # Time Machine odds for the agents' candidates: a read of the file
+           # sf_timemachine.py writes (options-timemachine.timer, every 3 min).
+           "timemachine": 60,
            # `term` walks six expiries, so it is the one node whose
            # recompute is genuinely expensive: six build_chain calls
            # against two for `chain`. build_chain is cached on the
@@ -239,6 +242,25 @@ def bounded(node, fn, secs=45):
     return box.get("out")
 
 
+def timemachine_payload(path=None):
+    """data/futures/timemachine.json as written by sf_timemachine.py, or None when
+    there is none (nothing replayed yet). Kept for later sessions so the page can
+    say which day it shows; the hash in changed() stops repeat writes."""
+    if path is None:
+        try:
+            import project_paths
+            root = project_paths.ROOT
+        except ImportError:
+            root = os.path.dirname(os.path.abspath(__file__))
+        path = os.path.join(root, "data", "futures", "timemachine.json")
+    try:
+        with open(path) as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) and isinstance(doc.get("candidates"), list) else None
+
+
 def build(which):
     """The payload for one node, or None if it is not applicable right now."""
     if which == "health":
@@ -320,6 +342,9 @@ def build(which):
         except ImportError:                 # futures/ not deployed on this box
             return None
         return bounded("futures", sf_api.publish)
+
+    if which == "timemachine":
+        return timemachine_payload()
 
     if which == "paper_book":
         import paper_book_api
@@ -640,6 +665,46 @@ def publish_agentdesk(dry=False):
     return f"agentdesk {len(moved)} parts {len(json.dumps(moved, default=str)) / 1024:.1f}KB"
 
 
+# Time Machine explorer: data/futures/tm_all/index.json (one row per symbol) and
+# tm_all/sym/<KEY>.json (one card each), written by `sf_timemachine.py live` every
+# ~12 minutes in market hours. Published OUTSIDE /live (rule: timemachine/ is
+# public-read), so only visitors who open the explorer download it: the index on
+# open, one symbol's card when it is picked. Only files whose bytes moved are sent,
+# in one multi-path update.
+TIMEMACHINE = "/timemachine"
+TM_ALL_EVERY = 60
+_tm_seen = {}
+
+
+def publish_timemachine_all(dry=False, base=None):
+    import glob as _glob
+    if base is None:
+        base = os.path.join(project_paths.ROOT, "data", "futures", "tm_all")
+    files = {"index": os.path.join(base, "index.json")}
+    for p in _glob.glob(os.path.join(base, "sym", "*.json")):
+        files["sym/" + os.path.basename(p)[:-5]] = p
+    if not os.path.exists(files["index"]):
+        return ""
+    moved = {}
+    for key, p in files.items():
+        try:
+            st = os.stat(p)
+            sig = (st.st_mtime_ns, st.st_size)
+            if _tm_seen.get(key) == sig:
+                continue
+            with open(p) as f:
+                body = json.load(f)
+        except (OSError, ValueError):
+            continue
+        _tm_seen[key] = sig
+        moved[key] = scrub(body)
+    if not moved:
+        return ""
+    if not dry:
+        db().reference(TIMEMACHINE).update(moved)
+    return f"timemachine {len(moved)} parts {len(json.dumps(moved, default=str)) / 1024:.1f}KB"
+
+
 def cycle(state, dry=False, force=False):
     """Recompute whichever nodes are due; write only the ones that moved."""
     now = time.time()
@@ -706,6 +771,17 @@ def cycle(state, dry=False, force=False):
         took = time.time() - t0
         if first or took > SLOW_NODE_S:
             print(f"{'first pass' if first else 'slow node'}: candles took {took:.1f}s", flush=True)
+    # Time Machine explorer (sf_timemachine.py sweep): every stock future and index.
+    # Not scaled by `mult`: it only moves when the sweep writes, and the hash check
+    # makes an unchanged pass free.
+    if force or now - state.get("_tm_all", 0) >= TM_ALL_EVERY:
+        state["_tm_all"] = now
+        try:
+            line = publish_timemachine_all(dry=dry)
+            if line:
+                done.append(line)
+        except Exception:
+            traceback.print_exc()
     # Index options agents (tracking/oa_agents.py): NIFTY, BANKNIFTY, SENSEX on the
     # paper book's rules, as agents with their own ledger, alongside the paper book.
     if force or now - state.get("_options_agents", 0) >= 60 * mult:

@@ -17,6 +17,10 @@
     "agentdesk": {
       ".read": true,
       ".write": false
+    },
+    "timemachine": {
+      ".read": true,
+      ".write": false
     }
   }
 }
