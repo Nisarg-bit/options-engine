@@ -1,0 +1,59 @@
+# Nifty Desk Next
+
+A simpler, separate version of the site, built for clarity. It is not deployed. The current site (`firebase/public`) is untouched, and the hosting config only serves `public`, so a normal deploy never publishes this folder.
+
+## What it is
+
+One promise: **an options co-pilot that shows why it took or skipped every trade.**
+
+| Tab | What it shows |
+|---|---|
+| **Today** | The market in one sentence, today's call per index (what was traded, what it bets on in plain words, live paper P&L, why), stock futures, an alerts feed, and the track record at a glance. Special days (expiry, market closed) are explained up front. |
+| **Markets** | The whole market in six sections, with jump links: mood (gauge, breadth, VIX, index ranges), the sector heatmap (box size = turnover, colour = % change), 52-week highs and lows (where each stock sits in its year range), gainers and losers, who is building positions (open interest), and money flow (FII/DII and estimated buying vs selling). Data comes from Market Pulse (`/live/pulse`). |
+| **Replay** | Any recent recorded run played back step by step, agent by agent, in plain language. These are recorded events, not a simulation. |
+| **Trades** | Open and recent paper trades, with plain explanations and links to replay them. Also lists the original paper book's history. |
+| **Track record** | Two featured strategies: the options bot (day and hold books) and the NIFTY breakout test. Shows results after costs, win rate, worst dip, the equity curve, and a "sessions before judging" meter. |
+| **Learn** | How the bot works and a glossary, with no jargon, plus the paper-only / not-advice / SEBI note. |
+| **Index Agent Desk** (`#agentdesk`, opened from Lab) | The full desk, inside this site and in its theme: the agent graph, each agent's checks and decisions, timeline, chart and paper trade. `desk.js` and `desk.css` are copies of the live site's `firebase/public/agentdesk.*`. Their only changes: no extra nav button, and a "Back to Lab" link. The end of `next.css` points the desk's colour tokens at this site's tokens. |
+| **Lab sections** (`#lab/<section>`) | Every other section of the current site opens here too: Agent Pilot, Stock Futures, Options, Strategy builder, Option chain, Open interest, Structure price, Market Pulse, Market weather, Opportunity, The trade, Results, Learn the basics and Data health. They run from `lab/`, an embedded copy of `firebase/public`. The copy's changes: relative paths, no service worker or manifest, Firebase forced via `window.RTDB_URL`, and `lab-embed.js` / `lab-embed.css` added. The add-ons open the section, follow this site's light/dark choice, hide the old header and menu, and map every old colour token to this palette. The frame grows to fit the section, so the page has one scrollbar. |
+| **Lab** | Links to everything advanced on the current site (Index Agent Desk, Agent Pilot, chain, OI, research) and the list of all experiments. |
+
+## Charts
+
+Charts are drawn as inline SVG, with no chart library. Every chart has a hover tooltip.
+
+- **Market odds bar** (Fall / Range / Rise), in the hero and in each index's "Why".
+- **How the trade went**: minute-by-minute paper P&L against the target and stop lines.
+- **What it pays at expiry**: the payoff by index level, with breakevens and where the index is now.
+- **Where the stock-futures checks stopped**: a count for each stage of the latest session.
+- **Track record**: the growth of each book, plus trade-by-trade bars.
+
+Gains and losses are never shown by colour alone. Losses are hatched, sit below the zero line and carry a − sign. The gain/loss colours were checked with a colour-blindness validator in both themes.
+
+## Data
+
+Read-only. It reads the same public Firebase data the current site publishes:
+
+- `/live/ticker`
+- `/live/options_view`
+- `/live/paper_book`
+- `/live/confirmation_forward`
+- `/live/pulse`
+- `/agentdesk/index`
+- `/agentdesk/runs/<run>`
+
+It never writes, starts a run or places an order. Deployed on Firebase Hosting, it uses the hosting's own config. Locally, it falls back to the public database URL.
+
+## Preview locally
+
+```powershell
+.venv-agents\Scripts\python -m http.server 8790 --directory firebase/next --bind 127.0.0.1
+```
+
+Then open http://127.0.0.1:8790/
+
+## Not in this version yet
+
+- **Alerts** are shown in the page only. Sending them to Telegram is a separate backend step.
+- **The expiry-day stock-futures gap** (next-month contracts) is a planned backend change, not built.
+- **The featured track record** uses the original paper book's history, because it has the same rules and a longer record. The options agents' own ledger starts on 23 Nov 2026.

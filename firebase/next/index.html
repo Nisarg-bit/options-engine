@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Nifty Desk Next</title>
+<meta name="description" content="A paper-trading co-pilot for NIFTY, BANKNIFTY and SENSEX options that shows why it took or skipped every trade.">
+<link rel="stylesheet" href="desk.css?v=14">
+<link rel="stylesheet" href="next.css?v=14">
+<script>
+  /* theme before paint: saved choice, else the device setting */
+  (function(){try{var t=localStorage.getItem('nd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="#today" aria-label="Nifty Desk Next, home"><span class="logo" aria-hidden="true"></span><span><b>Nifty Desk</b><small>options co-pilot · paper only</small></span></a>
+  <nav class="tabs" aria-label="Main">
+    <a href="#today" data-tab="today">Today</a>
+    <a href="#markets" data-tab="markets">Markets</a>
+    <a href="#trades" data-tab="trades">Trades</a>
+    <a href="#record" data-tab="record">Track record</a>
+    <a href="#learn" data-tab="learn">Learn</a>
+    <a href="#lab" data-tab="lab">Lab</a>
+  </nav>
+  <div class="status" id="status" role="status" aria-live="polite">Connecting…</div>
+  <button class="icon" id="theme" aria-label="Switch light and dark theme" title="Theme">◐</button>
+</header>
+<main id="main" tabindex="-1">
+  <section id="view"></section>
+  <div id="labwrap" hidden><a class="ad-back" href="#lab">← Back to Lab</a><h1 id="labtitle"></h1></div>
+</main>
+<nav class="dock" aria-label="Main (phone)">
+  <a href="#today" data-tab="today"><span>●</span>Today</a>
+  <a href="#markets" data-tab="markets"><span>▦</span>Markets</a>
+  <a href="#trades" data-tab="trades"><span>≡</span>Trades</a>
+  <a href="#record" data-tab="record"><span>↗</span>Record</a>
+  <a href="#learn" data-tab="learn"><span>?</span>Learn</a>
+  <a href="#lab" data-tab="lab"><span>⚙</span>Lab</a>
+</nav>
+<footer class="foot">Paper trading and education only. Nothing here places an order or is investment advice. Results are estimates from recorded quotes, after estimated costs.</footer>
+<script src="next.js?v=14"></script>
+<script src="desk.js?v=14"></script>
+</body>
+</html>
