@@ -264,6 +264,11 @@ def _event_text(t, p, ev):
         return "Exit-plan override window opened (default plan stays active)"
     if t == "TrailingStopMoved":
         return f"Trailing stop moved to {p.get('to') or p.get('stop')}"
+    if t == "ProfitLockMoved":
+        lr = p.get("locked_r")
+        return (f"Profit lock: stop raised to {p.get('to')} "
+                + ("(no loss: entry plus costs)" if lr is not None and lr < 0.25 else f"(+{lr}R locked)" if lr is not None else "")
+                + (f", best so far +{p.get('best_r')}R" if p.get("best_r") is not None else ""))
     if t == "ExitIntent":
         return f"Exit triggered: {p.get('primary')}"
     if t == "ExitClaimed":

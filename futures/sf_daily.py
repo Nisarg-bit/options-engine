@@ -131,10 +131,16 @@ def compliance(store, day):
         plan = t.get("exit_plan") or {}
         if plan and t.get("entry_avg"):
             sp, tp = plan_levels(t["direction"], t["entry_avg"], prof["exit_plan"], t.get("stop_risk_pct"))
-            ok = (sp is None or abs(sp - plan.get("stop_price", sp)) < 1e-6) and \
+            # the formula sets the STARTING stop; a profit lock or trailing stop may tighten it later (25 Nov 2026)
+            start = plan.get("initial_stop_price", plan.get("stop_price", sp))
+            ok = (sp is None or abs(sp - start) < 1e-6) and \
                  (tp is None or abs(tp - plan.get("target_price", tp)) < 1e-6)
-            out.append(_chk("stop/target formula", ok, f"{tid}: plan {plan.get('stop_price')}/{plan.get('target_price')} "
+            out.append(_chk("stop/target formula", ok, f"{tid}: plan {start}/{plan.get('target_price')} "
                                                        f"vs recomputed {sp}/{tp}"))
+            if plan.get("initial_stop_price") is not None and plan.get("stop_price") is not None:
+                cur, d0 = plan["stop_price"], plan["initial_stop_price"]
+                out.append(_chk("stop only tightened", cur >= d0 - 1e-9 if t["direction"] == LONG else cur <= d0 + 1e-9,
+                                f"{tid}: stop {d0} -> {cur}"))
             cap = prof["exit_plan"].get("hard_max_stop_pct")
             if t.get("stop_risk_pct") is not None and cap:
                 out.append(_chk("stop within hard cap", t["stop_risk_pct"] * 100 <= cap + 1e-9,

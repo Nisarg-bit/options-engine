@@ -512,7 +512,7 @@ _T_TYPE = {"ScanRequested": "market", "RegimeClassified": "market", "SectorsRank
            "CandidatesRanked": "stock", "VerificationResult": "verification", "CandidateVerified": "verification",
            "CandidateRejected": "verification", "EntryApprovalRequested": "entry", "EntryOrderSubmitted": "entry",
            "OrderFilled": "entry", "PositionOpened": "entry", "ExitPlanActivated": "monitoring",
-           "TrailingStopMoved": "monitoring", "QuoteStale": "monitoring", "MonitorError": "monitoring",
+           "TrailingStopMoved": "monitoring", "ProfitLockMoved": "monitoring", "QuoteStale": "monitoring", "MonitorError": "monitoring",
            "ExitIntent": "exit", "ExitClaimed": "exit", "ExitOrderSubmitted": "exit", "PositionClosed": "exit",
            "ExitUnresolved": "exit"}
 _T_STOP = {"market_regime": "market", "sector_ranking": "sector", "stock_screening": "stock",

@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
 from sf_core import (LONG, SHORT, BUY, SELL, OPEN, CLOSE, open_side, close_side, exit_quote_side,
-                     gross_pnl, evaluate, describe, ist, iso, parse_ts)
+                     gross_pnl, evaluate, describe, ist, iso, parse_ts, round_to_tick)
 from sf_broker import quote_check, position_qty, bar_exit_check
 
 POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="sf-calc")
@@ -977,12 +977,45 @@ def plan_levels(direction, entry, plan, risk=None, atr_pct=None):
     return lvl(plan.get("stop"), s), lvl(plan.get("target"), -s)
 
 
+def profit_lock_stop(d, entry, plan, px, qty, tick, costs_cfg):
+    """(stop the profit lock implies, best price so far) for one position. Pure, so it is testable.
+
+    plan["profit_lock"] = {"basis": "r_ladder", "breakeven_at_r": 1.0, "lock_at_r": 1.5, "trail_r": 1.0}
+    R is the entry-to-initial-stop distance, fixed at entry. Before breakeven_at_r nothing changes
+    (returns None). From breakeven_at_r: entry plus per-unit round-trip costs and one tick of exit
+    slippage (so the exit covers its own charges). From lock_at_r: also trail_r x R behind the best
+    price. The higher (LONG) / lower (SHORT) of the two, rounded toward more profit. Callers never
+    let it loosen the current stop."""
+    pl, r = plan.get("profit_lock") or {}, plan.get("initial_risk_px")
+    if not pl or not r or not entry or px is None:
+        return None, None
+    prev = plan.get("lock_best") or entry
+    best = max(prev, px) if d == LONG else min(prev, px)
+    gain_r = ((best - entry) if d == LONG else (entry - best)) / r
+    if gain_r < pl.get("breakeven_at_r", 1.0):
+        return None, best
+    from sf_broker import fill_costs
+    q = max(1, int(qty or 1))
+    per_unit = (fill_costs(BUY, entry, q, costs_cfg, True)["total"] + fill_costs(SELL, entry, q, costs_cfg, True)["total"]) / q
+    tk = tick or 0.05
+    be = entry + per_unit + tk if d == LONG else entry - per_unit - tk
+    stop = be
+    if gain_r >= pl.get("lock_at_r", 1.5):
+        tr = best - pl.get("trail_r", 1.0) * r if d == LONG else best + pl.get("trail_r", 1.0) * r
+        stop = max(be, tr) if d == LONG else min(be, tr)
+    return round_to_tick(stop, tk, BUY if d == LONG else SELL), best
+
+
 def activate_plan(prof, t, entry, now, cal):
     p = json.loads(json.dumps(prof["exit_plan"]))
     risk = t.get("stop_risk_pct")
     p["stop_price"], p["target_price"] = plan_levels(t["direction"], entry, p, risk, t.get("atr_pct"))
     if p.get("trailing"):
         p["trail_best"] = entry
+    p["initial_stop_price"] = p.get("stop_price")                       # the formula's stop; later moves only tighten it
+    if p.get("profit_lock") and p.get("stop_price") is not None:
+        p["initial_risk_px"] = round(abs(entry - p["stop_price"]), 6)   # 1R, fixed at entry
+        p["lock_best"] = entry
     if risk is not None:
         m = t["candidate"]["metrics"]
         p["stop_evidence"] = {"basis": "stock opening-range edge, applied to the futures fill as a %",
@@ -1036,6 +1069,37 @@ class PositionMonitor(Agent):
             self.st.put_trade(c, ft, now)
             plan.update(fp)
 
+    def lock(self, t, plan, px, d, now, costs_cfg):
+        """Profit lock (25 Nov 2026). Once the best executable price reaches breakeven_at_r x the
+        starting risk (1R), the stop moves to entry plus round-trip costs (no loss); from lock_at_r it
+        trails trail_r x 1R behind the best price (1.5R and 1R give +0.5R locked, rising after).
+        Never loosens. A gap through the stop can still fill worse: a stop is a trigger, not a fill."""
+        new_stop, best = profit_lock_stop(d, t.get("entry_avg"), plan, px, t.get("entry_filled_qty") or 0,
+                                          t.get("tick_size"), costs_cfg)
+        if best is None:
+            return
+        tighter = new_stop is not None and (new_stop > plan["stop_price"] if d == LONG else new_stop < plan["stop_price"])
+        if best == plan.get("lock_best") and not tighter:
+            return
+        with self.st.tx() as c:
+            ft = self.st.trade(t["trade_id"])["body"]
+            fp = ft["exit_plan"]
+            fp["lock_best"] = best
+            if tighter:
+                old_stop = fp["stop_price"]
+                fp["stop_price"] = new_stop
+                fp["profit_locked"] = True
+                ft.setdefault("plan_history", []).append({"version": len(ft.get("plan_history", [])) + 1,
+                                                          "at": iso(now), "by": "profit_lock", "plan": dict(fp)})
+                r = fp.get("initial_risk_px") or 0
+                self.st.emit(c, "ProfitLockMoved", self.name, now,
+                             {"from": old_stop, "to": new_stop, "best": best,
+                              "best_r": round(((best - t["entry_avg"]) if d == LONG else (t["entry_avg"] - best)) / r, 3) if r else None,
+                              "locked_r": round(((new_stop - t["entry_avg"]) if d == LONG else (t["entry_avg"] - new_stop)) / r, 3) if r else None},
+                             trade_id=t["trade_id"], mode=t["mode"], direction=d, config_version=t["config_version"])
+            self.st.put_trade(c, ft, now)
+            plan.update(fp)
+
     def check(self, t, now):
         cfg = self.e.cfg(t["config_version"])
         sh = cfg["shared"]
@@ -1054,6 +1118,11 @@ class PositionMonitor(Agent):
                 if which:
                     lvl = plan["stop_price"] if which == "stop" else plan["target_price"]
                     trig[which] = {"trigger_price": lvl, "bar": b, "ambiguous_bar": ambiguous}
+                    if which == "stop" and plan.get("profit_locked"):
+                        trig[which]["profit_locked"] = True
+                elif plan.get("profit_lock") and plan.get("stop_price") is not None:
+                    # the bar's best price moves the lock for LATER bars only (no look-ahead inside this bar)
+                    self.lock(t, plan, b["high"] if d == LONG else b["low"], d, now, sh["costs"])
         elif not self.e.cal.in_session(now):
             pass                       # market closed: no quote expected, time rules still apply below
         else:
@@ -1066,6 +1135,8 @@ class PositionMonitor(Agent):
                 hit_t = tp is not None and (px >= tp if d == LONG else px <= tp)
                 if hit_s:
                     trig["stop"] = {"trigger_price": sp, "observed": px, "quote": q}
+                    if plan.get("profit_locked"):
+                        trig["stop"]["profit_locked"] = True
                 if hit_t:
                     trig["target"] = {"trigger_price": tp, "observed": px, "quote": q}
                 hard = plan.get("hard_max_stop_pct")
@@ -1075,6 +1146,8 @@ class PositionMonitor(Agent):
                         trig["hard_risk"] = {"adverse_pct": round(adverse, 3), "limit_pct": hard, "quote": q}
             if quote_ok and plan.get("trailing") and plan.get("stop_price") is not None:
                 self.trail(t, plan, px, d, now)
+            if quote_ok and not trig and plan.get("profit_lock") and plan.get("stop_price") is not None:
+                self.lock(t, plan, px, d, now, sh["costs"])
             flag = None if quote_ok else why
             if flag != t.get("data_flag"):
                 with self.st.tx() as c:

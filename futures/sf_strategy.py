@@ -16,6 +16,8 @@ A strategy is plain JSON:
    "exits": {"stop": {"basis": "opening_range_edge"|"pct"|"atr", "value"},
              "target": {"basis": "r_multiple"|"pct"|"atr", "value"},
              "trailing": null | {"basis": "pct", "value"},
+             "profit_lock": null | {"basis": "r_ladder", "breakeven_at_r": 1.0,
+                                    "lock_at_r": 1.5, "trail_r": 1.0},
              "time_exit": "15:15", "max_holding_sessions": 5,
              "hard_max_stop_pct": 2.5, "pre_expiry_buffer_sessions": 1},
    "timing": {"entry_window": ["09:45", "14:30"], "scan_cadence_s": 300,
@@ -190,6 +192,15 @@ def validate(s, available=None, policy=None, active=None):
     tr = ex.get("trailing")
     if tr and (tr.get("basis") != "pct" or not (isinstance(tr.get("value"), (int, float)) and 0 < tr["value"] < 50)):
         errs.append("exits.trailing must be {basis: pct, value: 0-50}")
+    pl = ex.get("profit_lock")
+    if pl:
+        num = lambda k: isinstance(pl.get(k), (int, float)) and pl[k] > 0  # noqa: E731
+        if pl.get("basis") != "r_ladder" or not all(num(k) for k in ("breakeven_at_r", "lock_at_r", "trail_r")):
+            errs.append("exits.profit_lock must be {basis: r_ladder, breakeven_at_r, lock_at_r, trail_r} (all > 0)")
+        elif pl["lock_at_r"] < pl["breakeven_at_r"] or pl["trail_r"] > pl["lock_at_r"]:
+            errs.append("exits.profit_lock: lock_at_r must be >= breakeven_at_r and trail_r <= lock_at_r")
+        elif st.get("basis") is None:
+            errs.append("exits.profit_lock needs a stop (R is the entry-to-stop distance)")
     if not isinstance(ex.get("hard_max_stop_pct"), (int, float)) or ex["hard_max_stop_pct"] <= 0:
         errs.append("exits.hard_max_stop_pct is required (a positive % cap on the stop distance)")
     if s.get("mode") == "intraday" and not ex.get("time_exit"):
@@ -455,6 +466,9 @@ def describe(s):
            "atr": f"{tg.get('value')} x ATR"}.get(tg.get("basis"), "none")
     lines.append(f"Exit: stop at {stop} (never more than {ex.get('hard_max_stop_pct')}%), target {tgt}"
                  + (f", trailing stop {tr['value']}%" if tr else "")
+                 + (lambda pl: f", profit lock: at +{pl['breakeven_at_r']}R the stop moves to entry plus costs, "
+                    f"from +{pl['lock_at_r']}R it trails {pl['trail_r']}R behind the best price"
+                    if pl else "")(ex.get("profit_lock"))
                  + (f", flat by {ex['time_exit']}" if ex.get("time_exit") else "")
                  + (f", at most {ex['max_holding_sessions']} sessions" if ex.get("max_holding_sessions") else "")
                  + ". One lot of the nearest eligible stock future; shared portfolio limits apply.")
@@ -491,7 +505,8 @@ def compile_config(strategy, base_cfg, ref=None):
     ex = strategy["exits"]
     plan = {"plan_version": f"{(ref or {}).get('version_id') or version_hash(strategy)}",
             "stop": copy.deepcopy(ex["stop"]), "target": copy.deepcopy(ex.get("target")),
-            "trailing": copy.deepcopy(ex.get("trailing")), "hard_max_stop_pct": ex["hard_max_stop_pct"],
+            "trailing": copy.deepcopy(ex.get("trailing")), "profit_lock": copy.deepcopy(ex.get("profit_lock")),
+            "hard_max_stop_pct": ex["hard_max_stop_pct"],
             "invalidation": {"regime_change": False}, "missing_quote_policy": "retry_until_quote"}
     if m == "intraday":
         plan.update(time_exit=ex["time_exit"], cutoff_grace_s=600)
@@ -548,6 +563,7 @@ def templates_from_config(cfg):
         "top_n": ip["stock"]["top_n"],
         "exits": {"stop": {"basis": "opening_range_edge", "minutes": orp["minutes"], "first_bar": fb},
                   "target": copy.deepcopy(ip["exit_plan"]["target"]), "trailing": None,
+                  "profit_lock": copy.deepcopy(ip["exit_plan"].get("profit_lock")),
                   "time_exit": ip["exit_plan"]["time_exit"], "hard_max_stop_pct": ip["exit_plan"]["hard_max_stop_pct"]},
         "timing": {"entry_window": ip["entry_window"], "scan_cadence_s": ip["scan_cadence_s"],
                    "candidate_ttl_s": ip["candidate_ttl_s"], "max_data_age_s": ip["max_data_age_s"]},
@@ -576,7 +592,8 @@ def templates_from_config(cfg):
                     "SHORT": {"ind": "rel_strength", "params": {"period": sl["lookback"]["sessions"]}, "order": "asc"}},
         "top_n": sl["top_n"],
         "exits": {"stop": copy.deepcopy(sp["exit_plan"]["stop"]), "target": copy.deepcopy(sp["exit_plan"]["target"]),
-                  "trailing": None, "max_holding_sessions": sp["exit_plan"]["max_holding_sessions"],
+                  "trailing": None, "profit_lock": copy.deepcopy(sp["exit_plan"].get("profit_lock")),
+                  "max_holding_sessions": sp["exit_plan"]["max_holding_sessions"],
                   "time_exit": sp["exit_plan"].get("session_exit_time", "15:15"),
                   "hard_max_stop_pct": sp["exit_plan"]["hard_max_stop_pct"],
                   "pre_expiry_buffer_sessions": sp["contract"]["pre_expiry_buffer_sessions"]},
