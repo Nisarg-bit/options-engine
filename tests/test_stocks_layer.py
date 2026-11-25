@@ -45,6 +45,22 @@ def test_one_cash_share_and_the_nearest_live_future_per_stock():
     assert by[("RELIANCE", "stock")]["instrument_token"] == 1
 
 
+def test_expiry_day_rolls_to_next_month():
+    # 25 Nov is the Nov contracts' last day: they cannot be entered (intraday
+    # needs >= 1 day to expiry), so next month's contract is collected instead.
+    rows = I.choose_stocks(NFO, NSE, date(2026, 11, 25))
+    by = {(r["name"], r["kind"]): r for r in rows}
+    assert by[("RELIANCE", "stock_fut")]["instrument_token"] == 12      # Dec
+    assert by[("RELIANCE", "stock_fut")]["expiry"] == "2026-12-30"
+    assert ("M&M", "stock_fut") not in by and ("M&M", "stock") not in by   # no next-month listing
+
+
+def test_the_day_before_expiry_keeps_the_near_month():
+    rows = I.choose_stocks(NFO, NSE, date(2026, 11, 24))
+    by = {(r["name"], r["kind"]): r for r in rows}
+    assert by[("RELIANCE", "stock_fut")]["instrument_token"] == 11
+
+
 def test_index_futures_and_unlisted_names_are_left_out():
     names = {r["name"] for r in I.choose_stocks(NFO, NSE, TODAY)}
     assert "NIFTY" not in names and "NOCASH" not in names

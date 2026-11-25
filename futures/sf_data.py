@@ -162,7 +162,9 @@ class RepoData:
 
     Gaps reported rather than papered over (see health()):
       * contracts need tick_size in the instrument master (written from 18 Nov 2026);
-      * only the NEAREST FUTSTK expiry is collected, so Swing cannot pick next month;
+      * only one FUTSTK expiry is collected: the nearest, or next month's on
+        expiry day (pipeline/instruments.py), so Swing cannot pick next month
+        in the sessions just before expiry;
       * STKFUT quotes are the last bid/ask of each minute (FULL-mode depth),
         treated as available at minute close;
       * the VWAP source is the NIFTY near-month future in stocks_1m/IDXFUT.
