@@ -17,6 +17,17 @@ const empty=t=>`<div class="sf-empty">${esc(t)}</div>`;
 const LIFE={DRAFT:'n',SHADOW:'info',ACTIVE:'ok',DISABLED:'warn',ARCHIVED:'n'};
 const EVID={INSUFFICIENT:'bad',EARLY:'warn',EVALUATED:'ok'};
 const api=()=>!(typeof SRC!=='undefined'&&SRC.mode==='firebase')&&typeof fetch==='function';
+/* TESTING (25 Nov 2026): on the public site, "Research now" opens the private dashboard's Research view in a new
+   tab, where the real button runs behind the login. The address is kept in this browser's storage only, never in
+   the site's code. Remove when research gets its own route. */
+function dashUrl(){ try{ return localStorage.getItem('nd-dash')||''; }catch(e){ return ''; } }
+function askDash(){
+  const v=(prompt('Your private dashboard address (the https://….ts.net link):',dashUrl())||'').trim();
+  if(!v) return dashUrl();
+  if(!/^https:\/\/[^\s/]+/.test(v)){ alert('Use the full https:// address of your dashboard.'); return dashUrl(); }
+  try{ localStorage.setItem('nd-dash',v.replace(/\/+$/,'').replace(/\/#.*$/,'')); }catch(e){}
+  return dashUrl();
+}
 const KTOK=new URLSearchParams(location.search).get('k');   // same token support as the rest of the page
 async function call(method,path,body){
   const h={'content-type':'application/json'}; if(KTOK) h['x-dash-token']=KTOK;
@@ -63,7 +74,8 @@ function researchView(o){
     ${pol.research_paused?`<div class="sf-banner sf-warnb">Research is <b>paused</b>: queued cycles wait; nothing new is searched or replayed.</div>`:''}
     ${api()?`<div class="sf-act"><button class="sf-btn" data-rnow ${running?'disabled title="a research job is already queued or running"':''}>Research now</button>
       <button class="sf-btn" data-rpause="${pol.research_paused?'0':'1'}">${pol.research_paused?'Resume research':'Pause research'}</button>
-      ${o.entries_paused?['intraday','swing'].map(m=>`<button class="sf-btn" data-epause="${m}" data-val="${o.entries_paused[m]?'0':'1'}">${o.entries_paused[m]?'Resume':'Pause'} new ${m} entries</button>`).join(''):''}</div>`:'<p class="sf-note">Research now, pauses and approvals are on the authenticated dashboard.</p>'}
+      ${o.entries_paused?['intraday','swing'].map(m=>`<button class="sf-btn" data-epause="${m}" data-val="${o.entries_paused[m]?'0':'1'}">${o.entries_paused[m]?'Resume':'Pause'} new ${m} entries</button>`).join(''):''}</div>`:`<div class="sf-act"><button class="sf-btn" data-rdash>Research now ↗</button>${dashUrl()?'<button class="sf-btn sf-x" data-rdashset>Change dashboard address</button>':''}</div>
+      <p class="sf-note">Testing: opens your private dashboard's Research view in a new tab. Log in there and press Research now. The dashboard address is saved in this browser only${dashUrl()?` (${esc(dashUrl())})`:''}.</p>`}
     ${running?`<p class="sf-note"><b>${esc(running.id)}</b> ${esc(running.status)} · ${esc(running.progress?.step||'')}</p>`:''}</div>
    <div class="sf-card"><h3>Locks and permissions</h3>
     <table class="sf-kv">${Object.entries(pol.locks||{}).map(([k,v])=>`<tr><th>${esc(k)} gate</th><td>${v?badge('LOCKED','warn'):badge('open to research','ok')} ${api()?`<button class="sf-btn sf-x" data-lockset="${esc(k)}" data-val="${v?'0':'1'}">${v?'Unlock for research':'Lock'}</button>`:''} <span class="sf-why">${esc((pol.lock_notes||{})[k]||'')}</span></td></tr>`).join('')}
@@ -242,6 +254,8 @@ async function revalidate(rerender){
 function bind(root,rerender,view){
   const on=(sel,fn)=>root.querySelectorAll(sel).forEach(el=>fn(el));
   const act=async(fn,ok)=>{try{const r=await fn();MSG=ok?ok(r):'Done.';}catch(e){MSG='Refused: '+e.message;}OVAT=0;rerender(true);};
+  on('[data-rdash]',b=>b.onclick=()=>{ const u=dashUrl()||askDash(); if(u){ window.open(u.replace(/\/+$/,'')+'/#sfut/res','_blank','noopener'); rerender(true); } else { MSG='No dashboard address set.'; rerender(true); } });
+  on('[data-rdashset]',b=>b.onclick=()=>{ askDash(); rerender(true); });
   on('[data-rnow]',b=>b.onclick=()=>act(()=>call('POST','/api/futures/research/now',{}),r=>r.created?`Research job ${r.job} queued.`:`A research job (${r.job}) is already ${r.status.toLowerCase()}: no duplicate started.`));
   on('details[data-sg]',d=>d.ontoggle=()=>{if(d.open)OPEN=d.dataset.sg;});
   on('[data-lockset]',b=>b.onclick=()=>{const k=b.dataset.lockset,v=b.dataset.val==='1';
