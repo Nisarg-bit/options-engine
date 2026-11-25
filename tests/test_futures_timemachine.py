@@ -100,7 +100,7 @@ def test_time_machine_document_and_history():
     assert doc["target"] == pytest.approx(doc["entry"] + 2 * (doc["entry"] - doc["stop"]), abs=0.02)
     h = doc["history"]
     assert h["sessions"] == 30
-    assert h["triggered"] == h["target"] + h["stop"] + h["time_exit"]
+    assert h["triggered"] == h["target"] + h["stop"] + h["lock"] + h["time_exit"]
     assert doc["verdict"]["head"]
 
 
@@ -292,3 +292,43 @@ def test_sweep_once_with_fakes(tmp_path):
     assert set(syms) == {"NIFTY", "SYN"} and syms["SYN"]["status"] == "breakout"
     assert {s["symbol"] for s in idx["skipped"]} == {"BANKNIFTY", "SENSEX"}       # not in this master
     assert tm.sweep_due(str(tmp_path / "out"), now) is False
+
+
+# ---------------------------------------------------------------- profit lock (25 Nov 2026), as the desk
+
+def test_lock_level_ladder():
+    pl = tm.DEFAULT_RULE["profit_lock"]
+    assert tm.lock_level(True, 100.0, 1.0, 100.9, pl, 0.035) is None             # below +1R: nothing
+    assert tm.lock_level(True, 100.0, 1.0, 101.0, pl, 0.035) == pytest.approx(100.035)   # +1R: entry + costs
+    assert tm.lock_level(True, 100.0, 1.0, 101.5, pl, 0.035) == pytest.approx(100.5)     # +1.5R: +0.5R
+    assert tm.lock_level(False, 100.0, 1.0, 98.2, pl, 0.035) == pytest.approx(99.2)      # short mirrored
+
+
+def test_actual_outcome_locks_profit_then_exits_on_the_pullback():
+    bar = lambda o, h, l, c: {"o": o, "h": h, "l": l, "c": c, "v": 1}
+    rule = tm.DEFAULT_RULE
+    # entry 100, stop 99.5 (R = 0.5), target 101; bar 4 reaches +1.6R, bar 5 falls back to 100.2
+    D = {4: bar(100, 100.8, 99.9, 100.7), 5: bar(100.7, 100.7, 100.2, 100.3)}
+    a = tm.actual_outcome(D, "LONG", 100.0, 99.5, 101.0, 3, 71, rule)
+    assert a["outcome"] == "lock" and a["R"] == pytest.approx(0.6, abs=0.01)   # stop 100.8 - 0.5 = 100.3
+    # without the rule the same day is still open
+    assert tm.actual_outcome(D, "LONG", 100.0, 99.5, 101.0, 3, 71)["outcome"] == "in_progress"
+
+
+def test_simulate_with_the_lock_sums_to_one_and_reports_it():
+    days, date = _days()
+    sessions, _ = tm.full_sessions(days, date)
+    pool = tm.build_pool(sessions)
+    m = tm.simulate(pool, 100.0, 99.5, 101.0, 3, 71, "LONG", replays=2000, seed=7, rule=tm.DEFAULT_RULE)
+    assert m["p_target"] + m["p_stop"] + m["p_lock"] + m["p_neither"] == pytest.approx(1.0, abs=1e-3)
+    assert m["p_lock"] > 0 and m["lock_avg_R"] >= 0                    # a locked exit is never a loss here
+    off = tm.simulate(pool, 100.0, 99.5, 101.0, 3, 71, "LONG", replays=2000, seed=7)
+    assert m["p_stop"] <= off["p_stop"]                                 # the lock can only turn losses away
+
+
+def test_history_lock_trades_are_never_full_losses():
+    days, date = _days()
+    doc = tm.time_machine(days, "SYN", date, replays=500)
+    for t in doc["history"]["trades"]:
+        if t["outcome"] == "lock":
+            assert t["R"] >= 0

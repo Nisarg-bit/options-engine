@@ -12,6 +12,10 @@ desk's own intraday rule (config profiles.intraday):
     stop cap       a stop further than hard_max_stop_pct (2.5 %) from the entry is
                    rejected, as the agents reject it
     target         entry +/- 2R
+    profit lock    (25 Nov 2026, as the desk) once the best price reaches +1R the stop
+                   moves to entry plus costs (about 0.035 % round trip); from +1.5R it
+                   trails 1R behind the best price. A bar's high/low moves the lock for
+                   LATER bars only. An exit at a locked stop is outcome "lock", not "stop".
     time exit      15:15: the bar that starts 15:10 is the last one
 
 Two answers for every candidate:
@@ -64,7 +68,8 @@ STRONG = 0.15
 MANY_NEITHER = 0.40
 
 DEFAULT_RULE = {"or_minutes": 15, "target_r": 2.0, "hard_max_stop_pct": 2.5,
-                "time_exit": "15:15", "vwap": True}
+                "time_exit": "15:15", "vwap": True,
+                "profit_lock": {"breakeven_at_r": 1.0, "lock_at_r": 1.5, "trail_r": 1.0}, "cost_pct": 0.035}
 
 # Liquid F&O stocks for the local demo scan (Yahoo symbols are these + ".NS").
 DEMO_SYMBOLS = ("RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "SBIN", "BHARTIARTL",
@@ -209,6 +214,49 @@ def plan_levels(side, entry, oh, ol, rule):
 
 # ---------------------------------------------------------------- the simulation
 
+def lock_level(long, entry, risk, best, pl, cost_pct):
+    """The stop the profit lock implies for the best price so far, or None below breakeven_at_r."""
+    if not pl or risk <= 0:
+        return None
+    g = ((best - entry) if long else (entry - best)) / risk
+    if g < pl["breakeven_at_r"]:
+        return None
+    be = entry * (1 + cost_pct / 100) if long else entry * (1 - cost_pct / 100)
+    if g >= pl["lock_at_r"]:
+        tr = best - pl["trail_r"] * risk if long else best + pl["trail_r"] * risk
+        return max(be, tr) if long else min(be, tr)
+    return be
+
+
+def walk_bar(long, o, h, l, st):
+    """Advance one position through one bar. st = {entry, risk, stop, stop0, target, best, pl, cost}.
+    Stop first (the desk's bar_ambiguity = stop_first), then target; otherwise the bar's
+    best price may raise the lock for the next bar. Returns None or (outcome, exit_price)."""
+    stop, target = st["stop"], st["target"]
+    if (l <= stop) if long else (h >= stop):
+        if stop != st["stop0"]:                       # a locked stop: exit there, or at the open on a gap through it
+            px = min(stop, o) if long else max(stop, o)
+            return "lock", px
+        return "stop", stop
+    if (h >= target) if long else (l <= target):
+        return "target", target
+    if st["pl"]:
+        st["best"] = max(st["best"], h) if long else min(st["best"], l)
+        new = lock_level(long, st["entry"], st["risk"], st["best"], st["pl"], st["cost"])
+        if new is not None and ((new > stop) if long else (new < stop)):
+            st["stop"] = new
+    return None
+
+
+def new_state(entry, stop, target, rule):
+    risk = abs(entry - stop)
+    return {"entry": entry, "risk": risk, "stop": stop, "stop0": stop, "target": target, "best": entry,
+            "pl": (rule or {}).get("profit_lock"), "cost": (rule or {}).get("cost_pct", 0.0)}
+
+
+def r_of(long, entry, risk, px):
+    return ((px - entry) if long else (entry - px)) / risk
+
 def build_pool(sessions):
     n = len(sessions[0][1])
     pool = [[] for _ in range(n)]
@@ -223,7 +271,7 @@ def pct(a, q):
     return a[min(len(a) - 1, int(q * len(a)))]
 
 
-def simulate(pool, entry, stop, target, k, last, side="LONG", replays=10000, seed=19, window=2):
+def simulate(pool, entry, stop, target, k, last, side="LONG", replays=10000, seed=19, window=2, rule=None):
     """Monte Carlo replays of bars k+1..last from the entry at bar k's close."""
     long = side == "LONG"
     risk = (entry - stop) if long else (stop - entry)
@@ -235,34 +283,27 @@ def simulate(pool, entry, stop, target, k, last, side="LONG", replays=10000, see
 
     rng = random.Random(seed)
     choice = rng.choice
-    outcomes, closes, hit_at = [], [], []
+    outcomes, closes, hit_at, lock_R = [], [], [], []
     for _ in range(replays):
-        p, outcome, when = entry, None, None
+        p, outcome, when, xp = entry, None, None, None
+        st = new_state(entry, stop, target, rule)
         for i in range(k + 1, last + 1):
             o, h, l, c = choice(pool[slot(rng, i)])
             if outcome is None:
-                hi, lo = p * h, p * l
-                if long:
-                    if lo <= stop:
-                        outcome = "stop"
-                    elif hi >= target:
-                        outcome = "target"
-                else:
-                    if hi >= stop:
-                        outcome = "stop"
-                    elif lo <= target:
-                        outcome = "target"
-                if outcome:
+                hit = walk_bar(long, p * o, p * h, p * l, st)
+                if hit:
+                    outcome, xp = hit
                     when = i
             p = p * c
         outcomes.append(outcome or "close")
         closes.append(p)
         hit_at.append(when)
-    cnt = {x: outcomes.count(x) for x in ("target", "stop", "close")}
-    green = sum(1 for o, p in zip(outcomes, closes)
-                if o == "target" or (o == "close" and (p > entry if long else p < entry)))
-    Rs = [r_target if o == "target" else -1.0 if o == "stop" else ((p - entry) if long else (entry - p)) / risk
-          for o, p in zip(outcomes, closes)]
+        lock_R.append(r_of(long, entry, risk, xp) if outcome == "lock" else None)
+    cnt = {x: outcomes.count(x) for x in ("target", "stop", "lock", "close")}
+    Rs = [r_target if o == "target" else -1.0 if o == "stop" else lr if o == "lock" else r_of(long, entry, risk, p)
+          for o, p, lr in zip(outcomes, closes, lock_R)]
+    green = sum(1 for o, R in zip(outcomes, Rs) if o == "target" or (o in ("close", "lock") and R > 0))
+    locks = [x for x in lock_R if x is not None]
     tgt_bars = sorted(w - k for o, w in zip(outcomes, hit_at) if o == "target")
     srt = sorted(closes)
 
@@ -283,6 +324,8 @@ def simulate(pool, entry, stop, target, k, last, side="LONG", replays=10000, see
         "replays": replays, "seed": seed, "window": window, "bars_left": last - k,
         "p_target": round(cnt["target"] / replays, 4), "p_stop": round(cnt["stop"] / replays, 4),
         "p_neither": round(cnt["close"] / replays, 4), "p_green": round(green / replays, 4),
+        "p_lock": round(cnt["lock"] / replays, 4), "lock_avg_R": round(statistics.mean(locks), 3) if locks else None,
+        "profit_lock": (rule or {}).get("profit_lock"),
         "avg_R": round(statistics.mean(Rs), 3), "r_at_target": r_target,
         "median_exit": round(pct(srt, 0.5), 2), "p5_exit": round(pct(srt, 0.05), 2),
         "p95_exit": round(pct(srt, 0.95), 2),
@@ -308,23 +351,22 @@ def history_replay(sessions, rule, last):
             continue
         s, t, _ = lv
         risk = (e - s) if long else (s - e)
-        oc = None
+        oc, xp, st = None, None, new_state(e, s, t, rule)
         for b in D[kk + 1:last + 1]:
-            if (b["l"] <= s) if long else (b["h"] >= s):
-                oc = "stop"
-                break
-            if (b["h"] >= t) if long else (b["l"] <= t):
-                oc = "target"
+            hit = walk_bar(long, b["o"], b["h"], b["l"], st)
+            if hit:
+                oc, xp = hit
                 break
         cl = D[last]["c"]
         R = rule["target_r"] if oc == "target" else -1.0 if oc == "stop" else \
-            ((cl - e) if long else (e - cl)) / risk
+            r_of(long, e, risk, xp) if oc == "lock" else r_of(long, e, risk, cl)
         trades.append({"date": d, "time": bar_end(kk), "side": side, "entry": e, "stop": s, "target": t,
                        "outcome": oc or "time_exit", "R": round(R, 2)})
     return {
         "sessions": len(sessions), "triggered": len(trades), "stop_cap_rejected": capped,
         "target": sum(1 for x in trades if x["outcome"] == "target"),
         "stop": sum(1 for x in trades if x["outcome"] == "stop"),
+        "lock": sum(1 for x in trades if x["outcome"] == "lock"),
         "time_exit": sum(1 for x in trades if x["outcome"] == "time_exit"),
         "avg_R": round(statistics.mean(x["R"] for x in trades), 3) if trades else None,
         "trades": trades[-12:],
@@ -355,7 +397,9 @@ def verdict(mc, time_exit="15:15"):
                          % (100 * mc["p_neither"], time_exit)),
                 "notes": ["Of the replays that did reach a side, %.0f%% hit the target first "
                           "(%.0f%% needed to break even at %gR)." % (100 * share, 100 * even,
-                                                                      round(mc.get("r_at_target") or 1, 2))]}
+                                                                      round(mc.get("r_at_target") or 1, 2))]
+                         + (["%.0f%% were closed by the profit lock (average %+.2fR)." % (100 * mc["p_lock"], mc.get("lock_avg_R") or 0)]
+                            if mc.get("p_lock") else [])}
     if abs(d) < COIN_FLIP:
         tone, head = "flat", "Close to break-even"
     elif abs(d) < STRONG:
@@ -366,6 +410,9 @@ def verdict(mc, time_exit="15:15"):
     line = ("At %gR the target has to come first in %.0f%% of the replays that reach a side to break even; "
             "it did in %.0f%%." % (round(r, 2), 100 * even, 100 * share))
     notes = []
+    if mc.get("p_lock"):
+        notes.append("%.0f%% of replays were closed by the profit lock after reaching +1R (average %+.2fR), "
+                     "so they are neither a loss nor a full target." % (100 * mc["p_lock"], mc.get("lock_avg_R") or 0))
     if mc["p_neither"] > MANY_NEITHER:
         notes.append("%.0f%% of replays hit neither by %s, so the 15:15 price decides those."
                      % (100 * mc["p_neither"], time_exit))
@@ -377,19 +424,22 @@ def verdict(mc, time_exit="15:15"):
 
 # ---------------------------------------------------------------- one candidate
 
-def actual_outcome(D, side, entry, stop, target, k, last):
+def actual_outcome(D, side, entry, stop, target, k, last, rule=None):
     """What the plan day really did after the entry, with the same stop-first rule.
     'in_progress' when the data stops before the time exit and nothing was hit."""
     long = side == "LONG"
     risk = (entry - stop) if long else (stop - entry)
-    seen = None
+    seen, st = None, new_state(entry, stop, target, rule)
     for i in range(k + 1, last + 1):
         if i not in D:
             continue
         b, seen = D[i], i
-        if (b["l"] <= stop) if long else (b["h"] >= stop):
+        hit = walk_bar(long, b["o"], b["h"], b["l"], st)
+        if hit and hit[0] == "stop":
             return {"outcome": "stop", "time": bar_end(i), "R": -1.0}
-        if (b["h"] >= target) if long else (b["l"] <= target):
+        if hit and hit[0] == "lock":
+            return {"outcome": "lock", "time": bar_end(i), "price": round(hit[1], 2), "R": round(r_of(long, entry, risk, hit[1]), 2)}
+        if hit:
             return {"outcome": "target", "time": bar_end(i), "R": round(((target - entry) if long else (entry - target)) / risk, 2)}
     if seen is None or max(D) < last:
         return {"outcome": "in_progress", "time": bar_end(seen) if seen is not None else None, "R": None}
@@ -435,7 +485,7 @@ def time_machine(days, symbol, date, rule=None, replays=10000, seed=19, window=2
     if len(sessions) < MIN_SESSIONS:
         raise TMError("only %d full sessions of %s before %s; the time machine needs %d"
                       % (len(sessions), symbol, date, MIN_SESSIONS))
-    mc = simulate(build_pool(sessions), entry, stop, target, k, last, side, replays, seed, window)
+    mc = simulate(build_pool(sessions), entry, stop, target, k, last, side, replays, seed, window, rule)
     mc.update(pool_sessions=len(sessions), pool_from=sessions[0][0], pool_to=sessions[-1][0],
               time_exit=rule["time_exit"])
     after, p = [], entry
@@ -447,7 +497,7 @@ def time_machine(days, symbol, date, rule=None, replays=10000, seed=19, window=2
         "opening_range": {"high": round(oh, 2), "low": round(ol, 2)},
         "entry": entry, "stop": stop, "target": target, "risk_pct": risk_pct,
         "actual_after_entry": [round(x, 2) for x in after],
-        "actual": actual_outcome(D, side, entry, stop, target, k, last),
+        "actual": actual_outcome(D, side, entry, stop, target, k, last, rule),
         "mc": mc, "history": history_replay(sessions, rule, last),
         "verdict": verdict(mc, rule["time_exit"]),
         "short_sessions_left_out": len(short),
@@ -738,12 +788,12 @@ def summary_row(doc):
     """The explorer's list row: small enough that ~220 of them load at once."""
     h = doc.get("history") or {}
     row = {"symbol": doc["symbol"], "kind": doc.get("kind", "stock"), "status": doc.get("status"),
-           "h_fired": h.get("triggered"), "h_target": h.get("target"), "h_stop": h.get("stop"),
+           "h_fired": h.get("triggered"), "h_target": h.get("target"), "h_stop": h.get("stop"), "h_lock": h.get("lock"),
            "h_avg_R": h.get("avg_R")}
     if doc.get("status") == "breakout":
         m, v = doc["mc"], doc.get("verdict") or {}
         row.update(side=doc["side"], entry_time=doc["entry_time"], entry=doc["entry"],
-                   p_target=m["p_target"], p_stop=m["p_stop"], p_neither=m["p_neither"],
+                   p_target=m["p_target"], p_stop=m["p_stop"], p_neither=m["p_neither"], p_lock=m.get("p_lock"),
                    head=v.get("head"), tone=v.get("tone"))
     return row
 

@@ -290,3 +290,6 @@ button.chip{cursor:pointer}
 .dvr b{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;padding:0 6px}
 .dvr .neg b{order:-1}
 @media (max-width:700px){.dvr{grid-template-columns:96px minmax(0,1fr) minmax(0,1fr)}.dvr .nm small{display:none}.dvr b{font-size:11px;padding:0 4px}}
+
+/* Time Machine: replays closed by the profit lock (a gain or breakeven, never a full loss) */
+.o-lock{background:color-mix(in srgb,var(--c-up) 45%,var(--card))}

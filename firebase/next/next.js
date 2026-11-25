@@ -933,7 +933,7 @@ async function trades(){
 const pc1=v=>fin(v)?((v>0&&v<0.1)||(v>0.9&&v<1)?(Math.floor(v*1000)/10).toFixed(1):Math.round(v*100))+'%':'—';
 const sideWord=s=>s==='SHORT'?'Short':'Long';
 function tmOdds(m,compact){
-  const seg=[['up','Target first',m.p_target],['down','Stop first',m.p_stop],['sideways',`Still open at ${m.time_exit||'15:15'}`,m.p_neither]];
+  const seg=[['up','Target first',m.p_target],...(fin(m.p_lock)?[['lock','Profit locked',m.p_lock]]:[]),['down','Stop first',m.p_stop],['sideways',`Still open at ${m.time_exit||'15:15'}`,m.p_neither]];
   return `<div class="odds${compact?' compact':''}" role="img" aria-label="${esc(seg.map(s=>`${s[1]} ${pc1(s[2])}`).join(', '))}">
     <div class="odds-bar">${seg.filter(s=>s[2]>0).map(s=>`<span class="o-${s[0]}" style="flex:${(+s[2]).toFixed(4)}" data-tip="${esc(s[1])}: ${pc1(s[2])}"></span>`).join('')}</div>
     <div class="odds-key">${seg.map(s=>`<span><i class="o-${s[0]}"></i>${esc(s[1])} <b>${pc1(s[2])}</b></span>`).join('')}</div></div>`;
@@ -961,12 +961,12 @@ function tmChart(c){
 }
 function tmHistory(h){
   if(!h||!h.triggered) return `<p class="small muted">The same rule never fired in its last ${h?.sessions||0} sessions.</p>`;
-  return `<p class="small"><b>Same rule, its last ${h.sessions} sessions:</b> fired ${h.triggered} times: ${h.target} reached the target, ${h.stop} the stop, ${h.time_exit} were closed at 15:15${fin(h.avg_R)?`; average ${h.avg_R>0?'+':'−'}${Math.abs(h.avg_R).toFixed(2)}R`:''}.${h.stop_cap_rejected?` ${h.stop_cap_rejected} more had a stop beyond the cap and would have been skipped.`:''}</p>`;
+  return `<p class="small"><b>Same rule, its last ${h.sessions} sessions:</b> fired ${h.triggered} times: ${h.target} reached the target, ${fin(h.lock)?`${h.lock} were closed by the profit lock, `:''}${h.stop} the stop, ${h.time_exit} were closed at 15:15${fin(h.avg_R)?`; average ${h.avg_R>0?'+':'−'}${Math.abs(h.avg_R).toFixed(2)}R`:''}.${h.stop_cap_rejected?` ${h.stop_cap_rejected} more had a stop beyond the cap and would have been skipped.`:''}</p>`;
 }
 function tmActual(c){
   const a=c.actual; if(!a) return '';
   const r=fin(a.R)?` (${a.R>0?'+':a.R<0?'−':''}${Math.abs(a.R).toFixed(2)}R)`:'';
-  const txt={stop:`hit the stop at ${a.time}`,target:`reached the target at ${a.time}`,
+  const txt={stop:`hit the stop at ${a.time}`,target:`reached the target at ${a.time}`,lock:`closed by the profit lock at ${num(a.price,2)} at ${a.time}`,
     time_exit:`neither; closed at ${num(a.price,2)} at ${a.time}`,in_progress:'still running, no stop or target yet'}[a.outcome]||a.outcome;
   return `<p class="small"><b>What really happened:</b> ${esc(txt)}${r}. <span class="muted">One day is one draw, not proof either way.</span></p>`;
 }
@@ -1019,10 +1019,10 @@ function tmRows(){
 function tmList(){
   const rows=tmRows(), all=S.more.tmAll, show=all?rows:rows.slice(0,25);
   if(!rows.length) return '<p class="muted">Nothing matches.</p>';
-  return `<div class="table"><table class="tmx-table"><thead><tr><th>Symbol</th><th>Today</th><th>Target first</th><th>Stop first</th><th>Open at 15:15</th><th>History: target / fired</th></tr></thead><tbody>${
+  return `<div class="table"><table class="tmx-table"><thead><tr><th>Symbol</th><th>Today</th><th>Target first</th><th>Profit locked</th><th>Stop first</th><th>Open at 15:15</th><th>History: target / fired</th></tr></thead><tbody>${
     show.map(r=>`<tr data-tmpick="${esc(r.symbol)}" tabindex="0" class="${S.tmPick===r.symbol?'on':''}"><td><b>${esc(IDX_NAME[r.symbol]||r.symbol)}</b>${r.kind==='index'?' <span class="pill">Index</span>':''}</td>
       <td>${r.status==='breakout'?`${sideWord(r.side)} ${esc(r.entry_time)}`:`<span class="muted">${esc(STATUS_WORD[r.status]||r.status)}</span>`}</td>
-      <td>${r.status==='breakout'?pc1(r.p_target):'—'}</td><td>${r.status==='breakout'?pc1(r.p_stop):'—'}</td><td>${r.status==='breakout'?pc1(r.p_neither):'—'}</td>
+      <td>${r.status==='breakout'?pc1(r.p_target):'—'}</td><td>${r.status==='breakout'&&fin(r.p_lock)?pc1(r.p_lock):'—'}</td><td>${r.status==='breakout'?pc1(r.p_stop):'—'}</td><td>${r.status==='breakout'?pc1(r.p_neither):'—'}</td>
       <td>${fin(r.h_fired)?`${r.h_target} / ${r.h_fired}`:'—'}</td></tr>`).join('')}</tbody></table></div>
     ${rows.length>25?`<button class="link" data-more="tmAll">${all?'Show fewer':`Show all ${rows.length}`}</button>`:''}`;
 }
@@ -1059,7 +1059,7 @@ function bindTM(root){
 /* one line on Today's stock-futures card: the latest replayed candidate's odds, linking to the full cards */
 function tmTodayLine(){
   const d=D.tm, c=d?.candidates?.[0]; if(!c||String(d.source||'').includes('demo')) return '';
-  return `<p class="small"><b>Time Machine:</b> ${esc(c.symbol)} ${sideWord(c.side).toLowerCase()} at ${esc(c.entry_time)}: target first ${pc1(c.mc.p_target)}, stop first ${pc1(c.mc.p_stop)}, still open at 15:15 ${pc1(c.mc.p_neither)}. <a class="link" href="#trades">All ${d.candidates.length} →</a></p>`;
+  return `<p class="small"><b>Time Machine:</b> ${esc(c.symbol)} ${sideWord(c.side).toLowerCase()} at ${esc(c.entry_time)}: target first ${pc1(c.mc.p_target)},${fin(c.mc.p_lock)?` profit locked ${pc1(c.mc.p_lock)},`:''} stop first ${pc1(c.mc.p_stop)}, still open at 15:15 ${pc1(c.mc.p_neither)}. <a class="link" href="#trades">All ${d.candidates.length} →</a></p>`;
 }
 function tmSection(){
   const d=D.tm; if(!d||!Array.isArray(d.candidates)) return '';
@@ -1067,8 +1067,8 @@ function tmSection(){
   return `<h2 class="sec">Time Machine: the odds before entry <span class="pill ${demo?'warn':'live'}">${demo?'Local demo':'Live'}</span></h2>
     <p class="muted">For each ${demo?'breakout':'candidate the agents shortlisted'}, the rest of the session replayed ${num(cs[0]?.mc?.replays||10000)} times from the stock's own last ${cs[0]?.mc?.pool_sessions||60} sessions, plus the same rule on every one of those days. ${esc(day(d.date))}: ${demo?`${cs.length} breakout${cs.length===1?'':'s'} out of ${d.scanned} stocks scanned`:`${cs.length} candidate${cs.length===1?'':'s'} replayed`}. ${demo?'':'Advisory only: it never changes what the agents do. '}A simulation, not a prediction.</p>
     ${cs.length?`<div class="grid2">${top.map(tmCard).join('')}</div>`:'<p class="muted">No breakouts to replay for this session.</p>'}
-    ${rest.length?`<div class="table" style="margin-top:12px"><table><thead><tr><th>Stock</th><th>Side</th><th>Entry</th><th>Target first</th><th>Stop first</th><th>Open at 15:15</th><th>History (target / fired)</th><th>Verdict</th></tr></thead><tbody>${
-      rest.map(c=>`<tr><td><b>${esc(c.symbol)}</b>${c.entered?' <span class="pill live">entered</span>':''}</td><td>${sideWord(c.side)}</td><td>${esc(c.entry_time)} · ${num(c.entry,2)}</td><td>${pc1(c.mc.p_target)}</td><td>${pc1(c.mc.p_stop)}</td><td>${pc1(c.mc.p_neither)}</td><td>${c.history.target} / ${c.history.triggered}</td><td>${esc(c.verdict.head)}</td></tr>`).join('')}</tbody></table></div>`:''}
+    ${rest.length?`<div class="table" style="margin-top:12px"><table><thead><tr><th>Stock</th><th>Side</th><th>Entry</th><th>Target first</th><th>Profit locked</th><th>Stop first</th><th>Open at 15:15</th><th>History (target / fired)</th><th>Verdict</th></tr></thead><tbody>${
+      rest.map(c=>`<tr><td><b>${esc(c.symbol)}</b>${c.entered?' <span class="pill live">entered</span>':''}</td><td>${sideWord(c.side)}</td><td>${esc(c.entry_time)} · ${num(c.entry,2)}</td><td>${pc1(c.mc.p_target)}</td><td>${fin(c.mc.p_lock)?pc1(c.mc.p_lock):'—'}</td><td>${pc1(c.mc.p_stop)}</td><td>${pc1(c.mc.p_neither)}</td><td>${c.history.target} / ${c.history.triggered}</td><td>${esc(c.verdict.head)}</td></tr>`).join('')}</tbody></table></div>`:''}
     ${(d.skipped||[]).length?`<details class="small muted" style="margin-top:8px"><summary>${d.skipped.length} stock${d.skipped.length===1?'':'s'} not replayed</summary><ul>${d.skipped.map(s=>`<li>${esc(s.reason)}</li>`).join('')}</ul></details>`:''}
     <p class="small muted">${esc(d.note||'')}</p>`;
 }
