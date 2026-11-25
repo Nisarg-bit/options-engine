@@ -423,12 +423,12 @@ function spark(curve){
 async function today(){
   const v=D.view?.indices?.NIFTY;
   const hero=v?viewSentence(Object.assign({underlying:'NIFTY'},v)):'Waiting for the market view.';
-  const cards=await Promise.all(['NIFTY','BANKNIFTY','SENSEX'].map(indexCard));
+  const cards=await Promise.all(['NIFTY','BANKNIFTY','SENSEX'].map(indexCard)), week=await weekSection();
   return `<div class="hero"><p class="eyebrow">${esc(day(todayIso()+'T'))} · paper trading</p><h1>${esc(hero)}</h1>${v?.odds?oddsBar(v.odds):''}
     <p class="muted">${v?esc(volSentence(v.vol||{},D.ticker?.vix)):''} One trade per index per day, at most 1% of a ₹20 lakh paper account at risk.</p>
     <div class="actions"><a class="btn primary" href="#replay">▶ Replay a real day</a><a class="btn" href="#learn">How it works</a></div></div>
     ${specialDay()}${pulseStrip()}
-    <h2 class="sec">Today's calls</h2><div class="grid3">${cards.join('')}</div>
+    <h2 class="sec">Today's calls</h2><div class="grid3">${cards.join('')}</div>${week}
     <div class="grid3 wide">${stockCard()}${alertsFeed()}${recordMini()}</div>`;
 }
 
@@ -504,7 +504,7 @@ function drawTree(){
     t.onclick=go; t.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } }; });
 }
 let RZ=null, WASSMALL=innerWidth<700; addEventListener('resize',()=>{ clearTimeout(RZ); RZ=setTimeout(()=>{ if(S.tab!=='markets') return; drawTree();
-  const sm=innerWidth<700; if(sm!==WASSMALL&&/^#markets\/stock\//.test(location.hash)){ const y=scrollY; paint().then(()=>scrollTo(0,y)); } WASSMALL=sm; },150); });
+  const sm=innerWidth<700; if(sm!==WASSMALL&&/^#markets(\/stock\/|$)/.test(location.hash)){ const y=scrollY; paint().then(()=>scrollTo(0,y)); } WASSMALL=sm; },150); });
 /* 52-week rows: where the price sits between the year's low and high */
 function row52(r,mode){
   const p=Math.max(0,Math.min(100,(r.last-r.lo52)/((r.hi52-r.lo52)||1)*100)), d=mode==='hi'?r.from_high_pct:r.from_low_pct;
@@ -515,30 +515,30 @@ function row52(r,mode){
 }
 function card52(rows,mode){
   const key=mode==='hi'?'from_high_pct':'from_low_pct', all=rows.filter(r=>fin(r[key])&&fin(r.hi52)&&fin(r.lo52)&&(mode==='hi'?r[key]>=-5:r[key]<=5))
-    .sort((a,b)=>mode==='hi'?b[key]-a[key]:a[key]-b[key]), lim=S.more['52'+mode]?25:10;
+    .sort((a,b)=>mode==='hi'?b[key]-a[key]:a[key]-b[key]), lim=S.more['52'+mode]?all.length:10;
   return `<article class="card"><header><h3>${mode==='hi'?'Near the 52-week high':'Near the 52-week low'}</h3><span class="pill ${mode==='hi'?'':'warn'}">${all.length}</span></header>
     <p class="muted small">Within 5% of the ${mode==='hi'?'high':'low'}. The bar runs from the year's low (left) to its high (right); the dot is today's price.</p>
     ${all.length?`<div class="list52">${all.slice(0,lim).map(r=>row52(r,mode)).join('')}</div>`:'<p class="muted">None right now.</p>'}
-    ${all.length>10?`<button class="link" data-more="52${mode}">${lim>10?'Show fewer':`Show ${Math.min(25,all.length)}`}</button>`:''}</article>`;
+    ${all.length>10?`<button class="link" data-more="52${mode}">${lim>10?'Show fewer':`View all ${all.length}`}</button>`:''}</article>`;
 }
 function movers(rows,k,dir,title,note){
-  const all=rows.filter(r=>fin(r[k])&&(dir>0?r[k]>0:r[k]<0)).sort((a,b)=>dir>0?b[k]-a[k]:a[k]-b[k]), id='mv'+k+dir, lim=S.more[id]?20:8;
+  const all=rows.filter(r=>fin(r[k])&&(dir>0?r[k]>0:r[k]<0)).sort((a,b)=>dir>0?b[k]-a[k]:a[k]-b[k]), id='mv'+k+dir, lim=S.more[id]?all.length:8;
   const mx=Math.max(0.01,...all.slice(0,lim).map(r=>Math.abs(r[k])));
   return `<article class="card"><header><h3>${title}</h3><span class="pill ${dir>0?'':'warn'}">${all.length}</span></header><p class="muted small">${note}</p>
     ${all.length?`<div class="hb">${all.slice(0,lim).map(r=>`<div class="hbr" role="link" tabindex="0" data-stock="${esc(r.symbol)}" data-tip="${esc(`${r.symbol} (${r.sector||''}) ${fpc(r[k])} · last ${num(r.last,2)}`)}"><span>${esc(r.symbol)}</span><span class="t"><i class="${dir>0?'pos':'neg'}" style="width:${(Math.abs(r[k])/mx*100).toFixed(1)}%"></i></span><b class="${cls(r[k])}">${fpc(r[k])}</b></div>`).join('')}</div>`:'<p class="muted">None right now.</p>'}
-    ${all.length>8?`<button class="link" data-more="${id}">${lim>8?'Show fewer':`Show ${Math.min(20,all.length)}`}</button>`:''}</article>`;
+    ${all.length>8?`<button class="link" data-more="${id}">${lim>8?'Show fewer':`View all ${all.length}`}</button>`:''}</article>`;
 }
 const READ={'long buildup':['Buyers adding','Price up, open interest up','up'],'short covering':['Sellers exiting','Price up, open interest down','up2'],
   'short buildup':['Sellers adding','Price down, open interest up','down'],'long unwinding':['Buyers exiting','Price down, open interest down','down2'],'neutral':['Little change','','mid']};
 function positions(o,rows){
   if(!o?.available) return '';
   const c=o.counts||{}, tot=Object.values(c).reduce((a,b)=>a+b,0)||1, keys=['long buildup','short covering','neutral','long unwinding','short buildup'];
-  const top=r=>rows.filter(x=>x.read===r&&fin(x.oi_chg_pct)).sort((a,b)=>Math.abs(b.oi_chg_pct)-Math.abs(a.oi_chg_pct)).slice(0,5);
+  const topAll=r=>rows.filter(x=>x.read===r&&fin(x.oi_chg_pct)).sort((a,b)=>Math.abs(b.oi_chg_pct)-Math.abs(a.oi_chg_pct)), top=r=>topAll(r).slice(0,S.more['pos'+r]?undefined:5);
   return `<article class="card"><header><h3>Who is building positions</h3><span class="sp"></span><small class="muted">stock futures, ${tot} stocks</small></header>
     <p class="muted small">Open interest is the number of futures contracts still open. Rising open interest with a price move means new money is behind it.</p>
     <div class="split tall" role="img" aria-label="${esc(keys.map(k=>`${READ[k][0]} ${c[k]||0}`).join(', '))}">${keys.filter(k=>c[k]).map(k=>`<span class="rd-${READ[k][2]}" style="flex:${c[k]}" data-tip="${esc(`${READ[k][0]}: ${c[k]} (${READ[k][1]||'small moves'})`)}"></span>`).join('')}</div>
     <div class="odds-key">${keys.map(k=>`<span><i class="rd-${READ[k][2]}"></i>${READ[k][0]} <b>${c[k]||0}</b></span>`).join('')}</div>
-    <div class="grid2 tight">${['long buildup','short buildup'].map(k=>`<div><h4>${READ[k][0]} <small class="muted">· ${READ[k][1]}</small></h4><ul class="mini">${top(k).map(r=>`<li role="link" tabindex="0" data-stock="${esc(r.symbol)}"><b>${esc(r.symbol)}</b><span class="${cls(r.price_chg_pct)}">${fpc(r.price_chg_pct)}</span><small class="muted">OI ${fpc(r.oi_chg_pct)}</small></li>`).join('')||'<li class="muted">None</li>'}</ul></div>`).join('')}</div></article>`;
+    <div class="grid2 tight">${['long buildup','short buildup'].map(k=>`<div><h4>${READ[k][0]} <small class="muted">· ${READ[k][1]}</small></h4><ul class="mini">${top(k).map(r=>`<li role="link" tabindex="0" data-stock="${esc(r.symbol)}"><b>${esc(r.symbol)}</b><span class="${cls(r.price_chg_pct)}">${fpc(r.price_chg_pct)}</span><small class="muted">OI ${fpc(r.oi_chg_pct)}</small></li>`).join('')||'<li class="muted">None</li>'}</ul>${topAll(k).length>5?`<button class="link" data-more="pos${k}">${S.more['pos'+k]?'Show fewer':`View all ${topAll(k).length}`}</button>`:''}</div>`).join('')}</div></article>`;
 }
 function flows(p){
   const x=p.fii_dii, f=p.flow; if(!x?.available&&!f?.available) return '';
@@ -556,14 +556,162 @@ function flows(p){
   return `<div class="grid2">
     ${x?.available?`<article class="card"><header><h3>Big investors</h3><span class="sp"></span><small class="muted">NSE, after 18:00 IST</small></header>
       <div class="kpis"><div><span>Foreign, last 5 days</span><b class="${cls(x.fii_5d_cr)}">${cr(x.fii_5d_cr)}</b></div><div><span>Domestic, last 5 days</span><b class="${cls(x.dii_5d_cr)}">${cr(x.dii_5d_cr)}</b></div>
-      ${x.fii_fo&&fin(x.fii_fo.fut_long_pct)?`<div><span>Foreign index futures</span><b>${Math.round(x.fii_fo.fut_long_pct)}% long</b></div>`:''}</div>${chart}</article>`:''}
+      ${x.fii_fo&&fin(x.fii_fo.fut_long_pct)?`<div><span>Foreign index futures</span><b>${Math.round(x.fii_fo.fut_long_pct)}% long</b><small>net ${num(x.fii_fo.fut_net)} contracts${fin(x.fii_fo.fut_net_chg)?` (${x.fii_fo.fut_net_chg>0?'+':''}${num(x.fii_fo.fut_net_chg)} vs last day)`:''}</small></div>`:''}</div><div class="kpis">${x.cash?.fii?`<div><span>Foreign, latest day</span><b class="${cls(x.cash.fii.net_cr)}">${cr(x.cash.fii.net_cr)}</b><small>buy ₹${num(x.cash.fii.buy_cr)} · sell ₹${num(x.cash.fii.sell_cr)} cr</small></div>`:''}${x.cash?.dii?`<div><span>Domestic, latest day</span><b class="${cls(x.cash.dii.net_cr)}">${cr(x.cash.dii.net_cr)}</b><small>buy ₹${num(x.cash.dii.buy_cr)} · sell ₹${num(x.cash.dii.sell_cr)} cr</small></div>`:''}${x.fii_fo&&fin(x.fii_fo.calls_net)?`<div><span>Foreign index options, net</span><b><span class="${cls(x.fii_fo.calls_net)}">calls ${num(x.fii_fo.calls_net)}</span></b><small class="${cls(x.fii_fo.puts_net)}">puts ${num(x.fii_fo.puts_net)} contracts</small></div>`:''}</div>${chart}</article>`:''}
     ${f?.available?`<article class="card"><header><h3>Money flow today</h3><span class="sp"></span><small class="muted">estimate, 200 F&amp;O stocks</small></header>
       <p class="muted small">Turnover on minutes that closed higher (buying) versus lower (selling). An estimate from price and volume, not actual fund flows.</p>
       <div class="kpis"><div><span>Buying</span><b class="up">₹${num(f.inflow_cr)} cr</b></div><div><span>Selling</span><b class="down">₹${num(f.outflow_cr)} cr</b></div><div><span>Net</span><b class="${cls(f.net_cr)}">${cr(f.net_cr)}</b></div></div>
       <div class="split tall"><span class="o-up" style="flex:${f.inflow_cr}" data-tip="Buying ${Math.round(f.inflow_cr/t*100)}%"></span><span class="o-down" style="flex:${f.outflow_cr}" data-tip="Selling ${Math.round(f.outflow_cr/t*100)}%"></span></div>
-      <div class="grid2 tight"><div><h4>Most net buying</h4><ul class="mini">${(f.top_in||[]).slice(0,5).map(r=>`<li><b>${esc(r.symbol)}</b><span class="up">${cr(r.net_cr)}</span></li>`).join('')}</ul></div>
-        <div><h4>Most net selling</h4><ul class="mini">${(f.top_out||[]).slice(0,5).map(r=>`<li><b>${esc(r.symbol)}</b><span class="down">${cr(r.net_cr)}</span></li>`).join('')}</ul></div></div></article>`:''}</div>`;
+</article>`:''}</div>${f?.available?`<div class="grid2">${[['top_in','Most net buying today','net_cr'],['top_out','Most net selling today','net_cr'],['fastest_in','Fastest in · last 15 min','recent_cr'],['fastest_out','Fastest out · last 15 min','recent_cr']].map(([k,t,key])=>`<article class="card"><header><h3>${t}</h3><span class="sp"></span><small class="muted">${(f[k]||[]).length} published</small></header><ul class="mini">${(f[k]||[]).map(r=>`<li role="link" tabindex="0" data-stock="${esc(r.symbol)}"><b>${esc(r.symbol)} <small class="muted">${esc(r.sector||'')}</small></b><span class="${cls(r[key])}">${cr(r[key])}</span><small class="${cls(r.chg_pct)}">${fpc(r.chg_pct)}</small></li>`).join('')||'<li class="muted">None</li>'}</ul></article>`).join('')}</div>${ribbons(p.sectors)}`:''}`;
 }
+/* ---------------------------------------------------------------- POSITIONING: dealer gamma from the public option chain (/live/chain).
+   A MODEL ESTIMATE. Dealers are assumed long the calls and short the puts that the public trades; their real books are not observed.
+   Gamma exposure per strike = OI (units) x gamma x spot^2 x 1%, in Rs crore for a 1% index move: calls +, puts -. */
+let CHAIN=null, CHAINAT=0;
+async function chainAll(){ if(CHAIN&&Date.now()-CHAINAT<60000) return CHAIN; try{ CHAIN=await getJ('live/chain'); CHAINAT=Date.now(); }catch(e){} return CHAIN; }
+const npdf=x=>Math.exp(-x*x/2)/Math.sqrt(2*Math.PI);
+function bsGamma(s,k,iv,t){ if(!(s>0&&k>0&&iv>0&&t>0)) return 0; const v=iv/100, d1=(Math.log(s/k)+.5*v*v*t)/(v*Math.sqrt(t)); return npdf(d1)/(s*v*Math.sqrt(t)); }
+function yearsTo(c){ const e=new Date(c.expiry+'T15:30:00+05:30').getTime(), a=new Date(c.as_of||Date.now()).getTime(); return Math.max(1/(365*24),(e-a)/(365*864e5)); }
+function chainExps(ch,und){ return Object.values(ch?.[und]||{}).filter(c=>c&&c.expiry&&(c.rows||[]).length).sort((a,b)=>a.expiry<b.expiry?-1:1); }
+function gexOf(c){
+  const s0=c.spot||c.forward, t=yearsTo(c), k1=.01*s0*s0/1e7, rows=(c.rows||[]).filter(r=>fin(r.strike)).sort((a,b)=>a.strike-b.strike);
+  if(!fin(s0)||rows.length<5) return null;
+  const iv=x=>x?.iv_used||x?.iv;
+  const per=rows.map(r=>{ const ce=r.CE||{}, pe=r.PE||{}, cg=fin(ce.gamma)&&fin(ce.oi)?ce.gamma*ce.oi*k1:0, pg=fin(pe.gamma)&&fin(pe.oi)?pe.gamma*pe.oi*k1:0;
+    return {k:r.strike, call:cg, put:-pg, net:cg-pg, coi:+ce.oi||0, poi:+pe.oi||0}; });
+  /* total exposure if the index were at level s (each strike's own IV), to find where it changes sign */
+  const tot=s=>rows.reduce((a,r)=>a+((+r.CE?.oi||0)*bsGamma(s,r.strike,iv(r.CE),t)-(+r.PE?.oi||0)*bsGamma(s,r.strike,iv(r.PE),t))*.01*s*s,0)/1e7;
+  const lo=rows[0].strike, hi=rows[rows.length-1].strike, st=Math.max(1,(c.step||50)/2); let flip=null, prev=null;
+  for(let s=lo;s<=hi;s+=st){ const g=tot(s); if(prev&&Math.sign(g)!==Math.sign(prev.g)&&prev.g!==0){ const x=prev.s+(s-prev.s)*Math.abs(prev.g)/(Math.abs(prev.g)+Math.abs(g)); if(flip==null||Math.abs(x-s0)<Math.abs(flip-s0)) flip=x; } prev={s,g}; }
+  const above=per.filter(r=>r.k>=s0), below=per.filter(r=>r.k<=s0);
+  const callWall=(above.length?above:per).reduce((a,r)=>r.call>a.call?r:a,(above.length?above:per)[0]).k, putWall=(below.length?below:per).reduce((a,r)=>r.put<a.put?r:a,(below.length?below:per)[0]).k;
+  let mp=null, best=Infinity; per.forEach(x=>{ const pain=per.reduce((a,r)=>a+r.coi*Math.max(0,x.k-r.k)+r.poi*Math.max(0,r.k-x.k),0); if(pain<best){ best=pain; mp=x.k; } });
+  return {c, s0, per, flip, callWall, putWall, maxPain:mp, net:tot(s0), step:c.step||50};
+}
+function gexRead(g){
+  if(!g) return '';
+  const pos=g.net>=0, f=fin(g.flip)?num(g.flip):null;
+  return pos?`Dealers are estimated to be <b>long gamma</b> at ${num(g.s0)}${f?` (above the flip at ${f})`:''}. Their hedging tends to sell rallies and buy dips, which usually <b>slows moves</b>: range days are more likely.`
+            :`Dealers are estimated to be <b>short gamma</b> at ${num(g.s0)}${f?` (below the flip at ${f})`:''}. Their hedging tends to buy rallies and sell dips, which can <b>speed up moves</b>.`;
+}
+function gexLadder(g,all){
+  const near=g.per.filter(r=>Math.abs(r.k-g.s0)<=12*g.step), rows=(all?g.per:near.length>=6?near:g.per).slice().reverse();
+  const nar=innerWidth<700, W=nar?360:640, RH=17, T=8, H=T+rows.length*RH+24, L=nar?50:64, R=6, mid=L+(W-L-R)/2, mx=Math.max(1e-9,...rows.map(r=>Math.max(r.call,-r.put))), sx=v=>v/mx*((W-L-R)/2-4);
+  const yOf=k=>{ const i=rows.findIndex(r=>r.k<=k); const j=i<0?rows.length-1:i; const r0=rows[Math.max(0,j-1)], r1=rows[j]; const base=T+j*RH+RH/2; if(!r0||r0===r1) return base; return base-(k-r1.k)/((r0.k-r1.k)||1)*RH; };
+  const line=(k,c,lab,left)=>fin(k)&&k>=rows[rows.length-1].k&&k<=rows[0].k?`<line x1="${L}" x2="${W-R}" y1="${yOf(k).toFixed(1)}" y2="${yOf(k).toFixed(1)}" class="${c}"/><text x="${left?L+4:W-R}" y="${(yOf(k)-3).toFixed(1)}" text-anchor="${left?'start':'end'}" class="v-lbl strong">${lab}</text>`:'';
+  const near2=(a,b)=>fin(a)&&fin(b)&&Math.abs(yOf(a)-yOf(b))<13;   /* two labels this close: put the second one on the left */
+  return `<svg viewBox="0 0 ${W} ${H}" class="gex" role="img" aria-label="Estimated dealer gamma by strike: calls to the right, puts to the left">
+    <defs>${hatch('gh')}</defs><line x1="${mid}" x2="${mid}" y1="${T}" y2="${H-22}" class="v-zero"/>
+    ${rows.map((r,i)=>{ const y=T+i*RH, isW=r.k===g.callWall||r.k===g.putWall;
+      return `<g tabindex="0" data-tip="${esc(`Strike ${num(r.k)} · calls +₹${num(r.call,1)} cr, puts −₹${num(-r.put,1)} cr per 1% move · call OI ${num(r.coi)}, put OI ${num(r.poi)}`)}">
+        <text x="${L-8}" y="${y+12}" text-anchor="end" class="v-lbl${isW?' strong':''}">${num(r.k)}</text>
+        ${r.call>0?`<rect x="${mid}" y="${y+3}" width="${Math.max(1,sx(r.call)).toFixed(1)}" height="${RH-6}" rx="2" class="v-bar-up"/>`:''}
+        ${r.put<0?`<rect x="${(mid-Math.max(1,sx(-r.put))).toFixed(1)}" y="${y+3}" width="${Math.max(1,sx(-r.put)).toFixed(1)}" height="${RH-6}" rx="2" fill="url(#gh)" class="v-bar-down"/>`:''}
+        <rect x="0" y="${y}" width="${W}" height="${RH}" class="v-hit"/></g>`; }).join('')}
+    ${line(g.s0,'v-now',`index ${num(g.s0)}`)}${line(g.flip,'v-ref v-ref-down',`flip ${num(g.flip)}`,near2(g.flip,g.s0))}${line(g.maxPain,'v-ref v-ref-up',`max pain ${num(g.maxPain)}`,near2(g.maxPain,g.s0)||(near2(g.maxPain,g.flip)&&!near2(g.flip,g.s0)))}
+    <text x="${mid-6}" y="${H-6}" text-anchor="end" class="v-lbl">← puts${nar?'':' (dealers short)'}</text><text x="${mid+6}" y="${H-6}" class="v-lbl">calls${nar?'':' (dealers long)'} →</text></svg>`;
+}
+async function positioning(){
+  const ch=await chainAll(), unds=['NIFTY','BANKNIFTY','SENSEX'].filter(u=>chainExps(ch,u).length);
+  if(!unds.length) return `<article class="card"><p class="muted">The option chain is not published yet, so positioning cannot be estimated.</p></article>`;
+  const P=S.pos||(S.pos={}), und=unds.includes(P.und)?P.und:unds[0], exps=chainExps(ch,und), c=exps.find(x=>x.expiry===P.exp)||exps[0], g=gexOf(c);
+  if(!g) return `<article class="card"><p class="muted">Not enough strikes in the published chain to estimate positioning.</p></article>`;
+  const v=D.view?.indices?.[und], mp=v&&v.expiry===c.expiry&&fin(v.max_pain)?v.max_pain:g.maxPain; g.maxPain=mp;
+  const allK=!!S.more.gexall;
+  return `<article class="card"><header><h3>Index positioning</h3><span class="sp"></span><span class="pill">model estimate</span></header>
+    <div class="choices"><div class="seg" role="group" aria-label="Index">${unds.map(u=>`<button data-posund="${u}" aria-pressed="${u===und}">${NAME[u]}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Expiry">${exps.slice(0,3).map(x=>`<button data-posexp="${x.expiry}" aria-pressed="${x.expiry===c.expiry}">${esc(day(x.expiry))}</button>`).join('')}</div></div>
+    <p>${gexRead(g)}</p>
+    <div class="kpis"><div><span>Call wall</span><b>${num(g.callWall)}</b><small>most call gamma above the index: price often stalls below it</small></div>
+      <div><span>Put wall</span><b>${num(g.putWall)}</b><small>most put gamma below the index: price often holds above it</small></div>
+      <div><span>Gamma flip</span><b>${fin(g.flip)?num(g.flip):'not in range'}</b><small>above: moves slow · below: moves speed up</small></div>
+      <div><span>Max pain</span><b>${num(mp)}</b><small>expiry level where option buyers lose most</small></div>
+      <div><span>Net gamma</span><b class="${cls(g.net)}">${g.net>=0?'+':'−'}₹${num(Math.abs(g.net))} cr</b><small>dealer hedging per 1% move</small></div></div>
+    ${gexLadder(g,allK)}
+    ${g.per.length>25?`<button class="link" data-more="gexall">${allK?'Show strikes near the index':`View all ${g.per.length} strikes`}</button>`:''}
+    <p class="muted small">From the published ${NAME[und]} chain for ${esc(day(c.expiry))} (${c.dte} days), ${esc(hhmm(c.as_of))} IST. Open interest is observed; who holds it is assumed (the public buys options, dealers sell them), so treat the walls and flip as estimates, not forecasts.</p></article>`;
+}
+
+/* ---------------------------------------------------------------- THIS WEEK: the desk's own model, set out for the week to the next expiry */
+const WEEKW={up:'Rise',down:'Fall',sideways:'Range',unclear:'No clear lead'};
+function weekCard(und,ch){
+  const v=D.view?.indices?.[und], c=chainExps(ch,und)[0], g=c?gexOf(c):null, x=D.pulse?.fii_dii;
+  if(!v?.available) return `<article class="card"><header><h3>${NAME[und]}</h3></header><p class="muted">The model has not published a view for ${NAME[und]} yet.</p></article>`;
+  const s0=v.spot||v.last, vol=c?.sigma_vol_units||D.view?.vix?.last, wk=fin(vol)&&fin(s0)?s0*vol/100*Math.sqrt(7/365):null;
+  const call=v.call||'unclear', st=v.strategies?.[0], dir=call==='up'?1:call==='down'?-1:0;
+  const fii=x?.available?x.fii_5d_cr:null, agree=(val)=>!dir||!fin(val)||val===0?'':Math.sign(val)===dir?'<span class="pill live">agrees</span>':'<span class="pill warn">disagrees</span>';
+  const walls=g?{up:g.callWall, dn:g.putWall}:{up:v.resistance, dn:v.support};
+  const cancel=dir>0?`a close below ${num(Math.min(walls.dn??Infinity, fin(g?.flip)&&g.flip<s0?g.flip:Infinity, s0-(wk||0)))}`
+    :dir<0?`a close above ${num(Math.max(walls.up??-Infinity, fin(g?.flip)&&g.flip>s0?g.flip:-Infinity, s0+(wk||0)))}`
+    :wk?`a close outside ${num(s0-wk)} – ${num(s0+wk)}`:'a clear break either way';
+  return `<article class="card week"><header><h3>${NAME[und]}</h3><span class="pill ${dir>0?'live':dir<0?'warn':''}">${WEEKW[call]||call}</span><span class="sp"></span><small class="muted">to ${esc(day(v.expiry))} expiry</small></header>
+    ${v.odds?oddsBar(v.odds,true):''}
+    <ul class="mini">
+      <li><b>Model direction score</b><span class="${cls(v.direction_score)}">${fin(v.direction_score)?(v.direction_score>0?'+':'')+(+v.direction_score).toFixed(2):'—'}</span><small class="muted">−1 to +1</small></li>
+      ${fin(fii)?`<li><b>Foreign investors, 5 days</b><span class="${cls(fii)}">${cr(fii)}</span>${agree(fii)}</li>`:''}
+      ${fin(v.pcr_oi)?`<li><b>Put-call OI ratio</b><span>${(+v.pcr_oi).toFixed(2)}</span><small class="muted">${v.pcr_oi>1?'more puts written':'more calls written'}</small></li>`:''}
+      ${g?`<li><b>Dealer gamma</b><span class="${cls(g.net)}">${g.net>=0?'long':'short'}</span><small class="muted">${g.net>=0?'moves tend to slow':'moves can speed up'}</small></li>`:''}
+    </ul>
+    <div class="kpis"><div><span>Week range (1σ)</span><b>${wk?`${num(s0-wk)} – ${num(s0+wk)}`:'—'}</b><small>±${wk?num(wk):'—'} pts from VIX ${fin(vol)?num(vol,1):'—'}</small></div>
+      <div><span>Put wall · call wall</span><b>${num(walls.dn)} · ${num(walls.up)}</b><small>${g?'from dealer gamma':'from open interest'}</small></div></div>
+    ${st?`<p><b>Model's pick:</b> ${esc(st.label)} × ${esc(st.sizing?.lots??'—')} lots · max loss ${rs(Math.abs(st.max_loss_rs*(st.sizing?.lots||1)))} · chance of profit ${fin(st.pop)?Math.round(st.pop*100)+'%':'—'}</p>`:''}
+    <p class="cancel">View cancels on ${esc(cancel)}.</p></article>`;
+}
+async function weekSection(){
+  const ch=await chainAll(), unds=['NIFTY','BANKNIFTY','SENSEX'].filter(u=>D.view?.indices?.[u]||chainExps(ch,u).length);
+  if(!unds.length) return '';
+  return `<h2 class="sec">This week</h2><p class="muted small">The desk's own model for the days to each index's next expiry: its call and odds, what agrees or disagrees, the expected range and the levels that would cancel the view. Picks are sized so the loss is at most 1% of the ₹20 lakh paper account. Rule-based scores, not probabilities; paper trading only.</p>
+    <div class="grid3">${unds.map(u=>weekCard(u,ch)).join('')}</div>`;
+}
+
+/* ---------------------------------------------------------------- from the original Market Pulse page: OI filter + full table, sector money ribbons, order blocks */
+const READP={'long buildup':['up','Buyers adding'],'short buildup':['down','Sellers adding'],'short covering':['up2','Sellers exiting'],'long unwinding':['down2','Buyers exiting'],'neutral':['mid','Little change']};
+function oiTable(o){
+  if(!o?.available) return '';
+  const c=o.counts||{}, tot=Object.values(c).reduce((a,b)=>a+b,0)||1, f=S.oif||'all';
+  const rows=(o.rows||[]).filter(r=>f==='all'||r.read===f).sort((a,b)=>Math.abs(b.oi_chg_pct||0)-Math.abs(a.oi_chg_pct||0));
+  const lim=S.more.oitab?rows.length:15;
+  return `<article class="card"><header><h3>Every stock future</h3><span class="sp"></span><small class="muted">${f==='all'?`${rows.length} stocks`:`${esc(READP[f][1])} · ${rows.length}`}</small></header>
+    <div class="oif">${Object.keys(READP).map(k=>`<button class="oifb rd-b-${READP[k][0]}" data-oif="${esc(k)}" aria-pressed="${f===k}"><span>${esc(READP[k][1])}</span><b>${c[k]||0}</b><small>${Math.round((c[k]||0)/tot*100)}%</small></button>`).join('')}</div>
+    <p class="muted small">Tap a group to list only those stocks; tap it again for all. Sorted by the biggest open-interest change today.</p>
+    <div class="tblw"><table class="tbl"><thead><tr><th>Stock</th><th>Sector</th><th class="r">Price</th><th class="r">OI change</th><th class="r">Open interest</th><th>Reading</th></tr></thead><tbody>
+    ${rows.slice(0,lim).map(r=>`<tr role="link" tabindex="0" data-stock="${esc(r.symbol)}"><td><b>${esc(r.symbol)}</b></td><td class="muted">${esc(r.sector||'')}</td><td class="r ${cls(r.price_chg_pct)}">${fpc(r.price_chg_pct)}</td><td class="r">${fpc(r.oi_chg_pct)}</td><td class="r">${num(r.oi)}</td><td><span class="rd-t rd-${READP[r.read]?.[0]||'mid'}">${esc(READP[r.read]?.[1]||r.read)}</span></td></tr>`).join('')||'<tr><td colspan="6" class="muted">No stocks in this group right now.</td></tr>'}
+    </tbody></table></div>
+    ${rows.length>15?`<button class="link" data-more="oitab">${S.more.oitab?'Show fewer':`View all ${rows.length}`}</button>`:''}</article>`;
+}
+function ribbons(s){
+  if(!s?.available) return '';
+  const all=[...(s.sectors||[])].filter(r=>fin(r.net_cr)).sort((a,b)=>Math.abs(b.net_cr)-Math.abs(a.net_cr)), rows=S.more.rib?all:all.slice(0,10);
+  const nar=innerWidth<700, mx=Math.max(1,...rows.map(r=>Math.abs(r.net_cr))), W=nar?360:760, H=26*rows.length+24, inY=H*.3, outY=H*.7, X0=nar?172:250, X1=nar?250:560, X2=nar?268:600;
+  const ins=all.filter(r=>r.net_cr>=0).reduce((a,r)=>a+r.net_cr,0), outs=all.filter(r=>r.net_cr<0).reduce((a,r)=>a+r.net_cr,0);
+  return `<article class="card"><header><h3>Where the money went</h3><span class="sp"></span><small class="muted">net flow by sector, estimate</small></header>
+    <p class="muted small">Ribbon thickness is the size of the net flow. Sectors with net buying flow up to the top bar; net selling flows down to the bottom one.</p>
+    <svg viewBox="0 0 ${W} ${H}" class="rib" role="img" aria-label="Net money flow by sector">
+    ${rows.map((r,i)=>{ const y=16+i*26, w=Math.max(2,Math.abs(r.net_cr)/mx*14), up=r.net_cr>=0, ty=up?inY:outY, cx=X0+(X2-X0)*.5, d=`M${X0} ${y} C ${cx} ${y}, ${cx} ${ty}, ${X2} ${ty}`;
+      return `<g tabindex="0" data-tip="${esc(`${r.sector}: net ${cr(r.net_cr)} · turnover ₹${num(r.turnover_cr)} cr · ${fpc(r.chg_pct)}`)}"><path d="${d}" class="rb ${up?'rb-up':'rb-down'}" stroke-width="${w.toFixed(1)}"/><path d="${d}" stroke="transparent" stroke-width="16" fill="none"/>
+        <text x="${X0-8}" y="${y+4}" text-anchor="end" class="v-lbl strong">${esc(r.sector)} <tspan class="${up?'t-up':'t-down'}">${cr(r.net_cr)}</tspan></text></g>`; }).join('')}
+    <rect x="${X2}" y="${inY-14}" width="6" height="28" rx="3" class="v-bar-up"/><text x="${X2+12}" y="${inY-1}" class="v-lbl strong">${nar?'Buying':'Net buying'}</text><text x="${X2+12}" y="${inY+14}" class="v-lbl t-up">${cr(ins)}</text>
+    <rect x="${X2}" y="${outY-14}" width="6" height="28" rx="3" class="rb-bar-down"/><text x="${X2+12}" y="${outY-1}" class="v-lbl strong">${nar?'Selling':'Net selling'}</text><text x="${X2+12}" y="${outY+14}" class="v-lbl t-down">${cr(outs)}</text></svg>
+    ${all.length>10?`<button class="link" data-more="rib">${S.more.rib?'Show top 10':`View all ${all.length} sectors`}</button>`:''}</article>`;
+}
+const ist5=t=>{ const m=String(t||'').match(/(\d\d):(\d\d)/); if(!m) return t; const x=(+m[1]*60+ +m[2]+330)%1440; return `${String(Math.floor(x/60)).padStart(2,'0')}:${String(x%60).padStart(2,'0')}`; };
+function obCandles(c){
+  const k=c.candles||[]; if(k.length<2) return '';
+  const zs=c.blocks||[], lo=Math.min(...k.map(x=>x[3]),...zs.map(z=>z.lo)), hi=Math.max(...k.map(x=>x[2]),...zs.map(z=>z.hi));
+  const W=300,H=120,p=4,y=v=>p+(hi-v)/((hi-lo)||1)*(H-2*p), bw=Math.max(1.5,W/k.length*.6), x=i=>(i+.5)*W/k.length;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="obc" role="img" aria-label="5-minute candles for ${esc(c.symbol)} with order-block zones">
+    ${zs.map(b=>`<rect x="0" y="${y(b.hi).toFixed(1)}" width="${W}" height="${Math.max(2,y(b.lo)-y(b.hi)).toFixed(1)}" class="obz ${b.side==='buy'?'obz-buy':'obz-sell'}${b.tested?' tested':''}" data-tip="${esc(`${b.side==='buy'?'Buy':'Sell'} zone ${num(b.lo,2)} – ${num(b.hi,2)} · formed ${/[+]05:30$/.test(String(b.at))?String(b.at).slice(11,16):ist5(String(b.at).slice(11,16))} IST · ${b.tested?'already retested':'not yet retested'}`)}"/>`).join('')}
+    ${k.map((d,i)=>{ const up=d[4]>=d[1]; return `<g data-tip="${esc(`${ist5(d[0])} IST · O ${num(d[1],2)} H ${num(d[2],2)} L ${num(d[3],2)} C ${num(d[4],2)}`)}"><line x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${y(d[2]).toFixed(1)}" y2="${y(d[3]).toFixed(1)}" class="${up?'ck-up':'ck-down'}"/><rect x="${(x(i)-bw/2).toFixed(1)}" y="${y(Math.max(d[1],d[4])).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,Math.abs(y(d[1])-y(d[4]))).toFixed(1)}" rx="1" class="${up?'ckb-up':'ckb-down'}"/></g>`; }).join('')}</svg>`;
+}
+function orderBlocks(cards){
+  if(!cards?.length) return `<article class="card"><p class="muted">Order blocks appear once there are enough 5-minute candles for the most active stocks.</p></article>`;
+  const f=S.obf||'all', list=f==='all'?cards:cards.filter(c=>c.nearest?.side===f), lim=S.more.ob?list.length:6;
+  return `<div class="choices"><div class="seg" role="group" aria-label="Filter order blocks">${[['all','All'],['buy','Near a buy zone'],['sell','Near a sell zone']].map(([k,l])=>`<button data-obf="${k}" aria-pressed="${f===k}">${l}</button>`).join('')}</div></div>
+    <p class="muted small">Buy zone: the last down candle before a sharp move up (a close beyond 1.5 × ATR within 3 candles); sell zone: the mirror. Dashed means price has already come back into it. Found by a fixed rule, not a recommendation.</p>
+    <div class="obgrid">${list.slice(0,lim).map(c=>{ const z=c.nearest; return `<article class="card ob" role="link" tabindex="0" data-stock="${esc(c.symbol)}"><header><h3>${esc(c.symbol)}</h3><small class="muted">${esc(c.sector||'')}</small><span class="sp"></span><span class="pill ${c.chg_pct<0?'warn':''}">${fpc(c.chg_pct)}</span></header>
+      ${obCandles(c)}<p class="muted small">${z?`Nearest untested <b class="${z.side==='buy'?'up':'down'}">${z.side} zone</b> ${num(z.lo,2)} – ${num(z.hi,2)} · last ${num(c.last,2)}`:'No untested zone today'}</p></article>`; }).join('')||'<p class="muted">No stocks match this filter.</p>'}</div>
+    ${list.length>6?`<button class="link" data-more="ob">${S.more.ob?'Show fewer':`View all ${list.length}`}</button>`:''}`;
+}
+
 /* ---------- Markets › sector › stock future: drill-down from the heatmap (hash routes, so Back works) */
 const READW={'long buildup':'buyers adding positions','short buildup':'sellers adding positions','short covering':'sellers exiting','long unwinding':'buyers exiting','neutral':'little change in positions'};
 function crumbs(parts){ return `<nav class="crumbs" aria-label="Breadcrumb">${parts.map(([l,h],i)=>i<parts.length-1?`<a href="${h}">${esc(l)}</a><span aria-hidden="true">›</span>`:`<b>${esc(l)}</b>`).join('')}</nav>`; }
@@ -678,20 +826,23 @@ async function markets(){
   if(sub[1]==='stock'&&sub[2]) return await stockView(decodeURIComponent(sub[2]));
   const p=D.pulse; if(!p) return `<div class="empty">Market data is not published yet.</div>`;
   const rows=(p.stock_oi?.rows||[]).filter(r=>fin(r.price_chg_pct)); const s=p.sectors;
-  const J=[['m-mood','Mood'],['m-heat','Sector heatmap'],['m-52','52-week'],['m-move','Gainers & losers'],['m-pos','Positions'],['m-flow','Money flow']];
+  const J=[['m-mood','Mood'],['m-gex','Index positioning'],['m-heat','Sector heatmap'],['m-52','52-week'],['m-move','Gainers & losers'],['m-pos','Positions'],['m-flow','Money flow'],['m-ob','Order blocks']];
+  const gexHtml=await positioning();
   return `<div class="hero slim"><p class="eyebrow">Markets · session ${esc(day(p.session))}${p.generated?' · updated '+esc(hhmm(p.generated))+' IST':''}</p><h1>How the market is doing</h1>
     <p class="muted">The whole market at a glance, from the F&amp;O stocks and NSE's published numbers. Hover over or tap any chart for details.</p>
     <nav class="choices" aria-label="Sections">${J.map(([id,l])=>`<a class="chip" href="#markets" data-jump="${id}">${l}</a>`).join('')}</nav></div>
     <h2 class="sec" id="m-mood">1 · Mood</h2>${glance(p)}
-    <h2 class="sec" id="m-heat">2 · Sector heatmap</h2>
+    <h2 class="sec" id="m-gex">2 · Index positioning</h2>${gexHtml}
+    <h2 class="sec" id="m-heat">3 · Sector heatmap</h2>
     <article class="card"><header><h3>Sectors today</h3><span class="sp"></span><span class="heat-key"><span>−3%</span><i></i><span>+3%</span></span></header>
       <p class="muted small">Box size is how much was traded today; colour is the average price change. Click or tap a sector to see its stock futures.</p>
       ${s?.available?`<div class="tree" id="tree" role="img" aria-label="Sector heatmap"></div>
       <p class="muted small">Leading: ${(s.leaders||[]).map(x=>`<b>${esc(x.sector)}</b> ${fpc(x.chg_pct)}`).join(', ')} · Lagging: ${(s.laggards||[]).map(x=>`<b>${esc(x.sector)}</b> ${fpc(x.chg_pct)}`).join(', ')}</p>`:'<p class="muted">The sector map appears once stock data is collected.</p>'}</article>
-    <h2 class="sec" id="m-52">3 · 52-week highs and lows</h2><div class="grid2">${card52(rows,'hi')}${card52(rows,'lo')}</div>
-    <h2 class="sec" id="m-move">4 · Gainers and losers</h2><div class="grid2">${movers(rows,'price_chg_pct',1,'Top gainers','% change from yesterday’s close')}${movers(rows,'price_chg_pct',-1,'Top losers','% change from yesterday’s close')}</div>
-    <h2 class="sec" id="m-pos">5 · Who is building positions</h2>${positions(p.stock_oi,rows)}
-    <h2 class="sec" id="m-flow">6 · Money flow</h2>${flows(p)}
+    <h2 class="sec" id="m-52">4 · 52-week highs and lows</h2><div class="grid2">${card52(rows,'hi')}${card52(rows,'lo')}</div>
+    <h2 class="sec" id="m-move">5 · Gainers and losers</h2><div class="grid2">${movers(rows,'price_chg_pct',1,'Top gainers','% change from yesterday’s close')}${movers(rows,'price_chg_pct',-1,'Top losers','% change from yesterday’s close')}</div>
+    <h2 class="sec" id="m-pos">6 · Who is building positions</h2>${positions(p.stock_oi,rows)}${oiTable(p.stock_oi)}
+    <h2 class="sec" id="m-flow">7 · Money flow</h2>${flows(p)}
+    <h2 class="sec" id="m-ob">8 · Order blocks <small class="muted">· 24 most active stocks</small></h2>${orderBlocks(p.order_blocks)}
     <p class="muted small">Nearest-month stock futures and NSE cash-market data. The 52-week range comes from NSE's daily files and is not adjusted for splits or bonuses. For information only; not a recommendation.</p>`;
 }
 
@@ -975,6 +1126,11 @@ function bind(){
     el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); go(); } }; });
   $$('[data-secsort]').forEach(b=>b.onclick=()=>{ S.more.secSort=b.dataset.secsort; const y=scrollY; paint().then(()=>scrollTo(0,y)); });
   $$('[data-ind]').forEach(b=>b.onclick=()=>{ const on=indOn(), k=b.dataset.ind; setInd(on.includes(k)?on.filter(x=>x!==k):[...on,k]); const y=scrollY; paint().then(()=>scrollTo(0,y)); });
+  const keep=f=>{ const y=scrollY; f(); paint().then(()=>scrollTo(0,y)); };
+  $$('[data-posund]').forEach(b=>b.onclick=()=>keep(()=>{ S.pos={und:b.dataset.posund}; }));
+  $$('[data-posexp]').forEach(b=>b.onclick=()=>keep(()=>{ S.pos=Object.assign({},S.pos,{exp:b.dataset.posexp}); }));
+  $$('[data-oif]').forEach(b=>b.onclick=()=>keep(()=>{ const k=b.dataset.oif; S.oif=S.oif===k?'all':k; S.more.oitab=false; }));
+  $$('[data-obf]').forEach(b=>b.onclick=()=>keep(()=>{ S.obf=b.dataset.obf; }));
   $$('[data-more]').forEach(b=>b.onclick=()=>{ const y=scrollY; S.more[b.dataset.more]=!S.more[b.dataset.more]; paint().then(()=>scrollTo(0,y)); });
   const play=$('#rp-play'); if(play) play.onclick=()=>{ const R=S.replay; if(!R) return;
     if(R.timer){ stopReplay(); return; }

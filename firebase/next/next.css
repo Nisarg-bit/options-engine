@@ -243,3 +243,37 @@ button.chip{cursor:pointer}
 .ichip .sw.i-sma{border-top:2.5px dotted var(--ink)}.ichip .sw.i-st{border-top:2.5px dashed var(--ink)}.ichip .sw.i-bb{border-top:2px dashed var(--muted)}
 .ichip .sw.i-lvl{border-top:2px dashed var(--muted)}.ichip .sw.i-lvl2{border-top:2px dotted var(--ink)}.ichip .sw.i-rsi{border-top-color:var(--i1);width:10px}
 @media (max-width:700px){.srow{grid-template-columns:minmax(0,1fr) 66px 16px;gap:8px}.srow .dvb,.srow .sr{display:none}.indbar{gap:5px}.ichip{padding:5px 9px;font-size:12px}}
+
+/* ---------- Index positioning (dealer gamma ladder) */
+.gex{width:100%;max-width:780px;height:auto;display:block;margin:6px 0 2px}
+.gex g:focus{outline:none}.gex g:focus rect.v-hit,.gex g:hover rect.v-hit{fill:color-mix(in srgb,var(--brand) 8%,transparent)}
+/* ---------- This week */
+.card.week .mini{margin:8px 0}.card.week .mini li .pill{justify-self:end}
+.cancel{margin-top:8px!important;padding:8px 10px;border-radius:10px;background:var(--warn-soft);color:var(--ink);font-size:13px}
+/* ---------- Every stock future: filter buttons + table */
+.oif{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin:6px 0 4px}
+.oifb{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:12px;padding:8px 10px;cursor:pointer;font:500 12.5px var(--font);border-left-width:5px;min-height:44px}
+.oifb b{font-size:19px;color:var(--ink)}.oifb small{color:var(--muted)}
+.oifb[aria-pressed="true"]{border-color:var(--brand);background:var(--brand-soft)}
+.rd-b-up{border-left-color:var(--c-up)}.rd-b-up2{border-left-color:color-mix(in srgb,var(--c-up) 50%,var(--card))}.rd-b-mid{border-left-color:var(--c-mid)}
+.rd-b-down{border-left-color:var(--c-down)}.rd-b-down2{border-left-color:color-mix(in srgb,var(--c-down) 50%,var(--card))}
+.tblw{overflow:auto;max-width:100%;margin-top:6px}
+.tbl{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.tbl th{text-align:left;font-weight:600;font-size:12px;color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}.tbl .r{text-align:right}
+.tbl tr[data-stock]{cursor:pointer}.tbl tr[data-stock]:hover td,.tbl tr[data-stock]:focus td{background:var(--brand-soft)}.tbl tr:focus{outline:none}
+.rd-t{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;color:var(--ink)}
+.rd-t.rd-up{background:var(--c-up-soft);color:var(--up)}.rd-t.rd-up2{background:var(--c-up-soft);color:var(--ink)}.rd-t.rd-down{background:var(--c-down-soft);color:var(--down)}.rd-t.rd-down2{background:var(--c-down-soft);color:var(--ink)}.rd-t.rd-mid{background:var(--c-grid);color:var(--ink)}
+/* ---------- Where the money went (sector ribbons) */
+.rib{width:100%;max-width:900px;height:auto;display:block}
+.rib .rb{fill:none;stroke-linecap:round;opacity:.75}.rib g:hover .rb,.rib g:focus .rb{opacity:1}.rib g:focus{outline:none}
+.rb-up{stroke:var(--c-up)}.rb-down{stroke:var(--c-down);stroke-dasharray:6 3}.rb-bar-down{fill:var(--c-down)}
+.t-up{fill:var(--up)}.t-down{fill:var(--down)}
+/* ---------- Order blocks */
+.obgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-bottom:8px}
+.card.ob{cursor:pointer}.card.ob header{margin-bottom:4px}.card.ob h3{margin:0}
+.obc{width:100%;height:120px;display:block;background:color-mix(in srgb,var(--c-grid) 35%,transparent);border-radius:8px}
+.obz-buy{fill:var(--c-up-soft);stroke:var(--c-up);stroke-width:1}.obz-sell{fill:var(--c-down-soft);stroke:var(--c-down);stroke-width:1}
+.obz.tested{stroke-dasharray:3 3;opacity:.6}
+.ck-up{stroke:var(--c-up);stroke-width:1}.ck-down{stroke:var(--c-down);stroke-width:1}.ckb-up{fill:var(--c-up)}.ckb-down{fill:var(--card);stroke:var(--c-down);stroke-width:1}
+@media (max-width:700px){.oif{grid-template-columns:repeat(2,minmax(0,1fr))}.tbl th:nth-child(2),.tbl td:nth-child(2),.tbl th:nth-child(5),.tbl td:nth-child(5){display:none}}
