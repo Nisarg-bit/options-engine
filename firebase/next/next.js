@@ -826,21 +826,21 @@ async function markets(){
   if(sub[1]==='stock'&&sub[2]) return await stockView(decodeURIComponent(sub[2]));
   const p=D.pulse; if(!p) return `<div class="empty">Market data is not published yet.</div>`;
   const rows=(p.stock_oi?.rows||[]).filter(r=>fin(r.price_chg_pct)); const s=p.sectors;
-  const J=[['m-mood','Mood'],['m-gex','Index positioning'],['m-heat','Sector heatmap'],['m-52','52-week'],['m-move','Gainers & losers'],['m-pos','Positions'],['m-flow','Money flow'],['m-ob','Order blocks']];
+  const J=[['m-mood','Mood'],['m-heat','Sector heatmap'],['m-gex','Index positioning'],['m-pos','Positions'],['m-52','52-week'],['m-move','Gainers & losers'],['m-flow','Money flow'],['m-ob','Order blocks']];
   const gexHtml=await positioning();
   return `<div class="hero slim"><p class="eyebrow">Markets · session ${esc(day(p.session))}${p.generated?' · updated '+esc(hhmm(p.generated))+' IST':''}</p><h1>How the market is doing</h1>
     <p class="muted">The whole market at a glance, from the F&amp;O stocks and NSE's published numbers. Hover over or tap any chart for details.</p>
     <nav class="choices" aria-label="Sections">${J.map(([id,l])=>`<a class="chip" href="#markets" data-jump="${id}">${l}</a>`).join('')}</nav></div>
     <h2 class="sec" id="m-mood">1 · Mood</h2>${glance(p)}
-    <h2 class="sec" id="m-gex">2 · Index positioning</h2>${gexHtml}
-    <h2 class="sec" id="m-heat">3 · Sector heatmap</h2>
+    <h2 class="sec" id="m-heat">2 · Sector heatmap</h2>
     <article class="card"><header><h3>Sectors today</h3><span class="sp"></span><span class="heat-key"><span>−3%</span><i></i><span>+3%</span></span></header>
       <p class="muted small">Box size is how much was traded today; colour is the average price change. Click or tap a sector to see its stock futures.</p>
       ${s?.available?`<div class="tree" id="tree" role="img" aria-label="Sector heatmap"></div>
       <p class="muted small">Leading: ${(s.leaders||[]).map(x=>`<b>${esc(x.sector)}</b> ${fpc(x.chg_pct)}`).join(', ')} · Lagging: ${(s.laggards||[]).map(x=>`<b>${esc(x.sector)}</b> ${fpc(x.chg_pct)}`).join(', ')}</p>`:'<p class="muted">The sector map appears once stock data is collected.</p>'}</article>
-    <h2 class="sec" id="m-52">4 · 52-week highs and lows</h2><div class="grid2">${card52(rows,'hi')}${card52(rows,'lo')}</div>
-    <h2 class="sec" id="m-move">5 · Gainers and losers</h2><div class="grid2">${movers(rows,'price_chg_pct',1,'Top gainers','% change from yesterday’s close')}${movers(rows,'price_chg_pct',-1,'Top losers','% change from yesterday’s close')}</div>
-    <h2 class="sec" id="m-pos">6 · Who is building positions</h2>${positions(p.stock_oi,rows)}${oiTable(p.stock_oi)}
+    <h2 class="sec" id="m-gex">3 · Index positioning</h2>${gexHtml}
+    <h2 class="sec" id="m-pos">4 · Who is building positions</h2>${positions(p.stock_oi,rows)}${oiTable(p.stock_oi)}
+    <h2 class="sec" id="m-52">5 · 52-week highs and lows</h2><div class="grid2">${card52(rows,'hi')}${card52(rows,'lo')}</div>
+    <h2 class="sec" id="m-move">6 · Gainers and losers</h2><div class="grid2">${movers(rows,'price_chg_pct',1,'Top gainers','% change from yesterday’s close')}${movers(rows,'price_chg_pct',-1,'Top losers','% change from yesterday’s close')}</div>
     <h2 class="sec" id="m-flow">7 · Money flow</h2>${flows(p)}
     <h2 class="sec" id="m-ob">8 · Order blocks <small class="muted">· 24 most active stocks</small></h2>${orderBlocks(p.order_blocks)}
     <p class="muted small">Nearest-month stock futures and NSE cash-market data. The 52-week range comes from NSE's daily files and is not adjusted for splits or bonuses. For information only; not a recommendation.</p>`;
