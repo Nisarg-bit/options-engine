@@ -277,3 +277,16 @@ button.chip{cursor:pointer}
 .obz.tested{stroke-dasharray:3 3;opacity:.6}
 .ck-up{stroke:var(--c-up);stroke-width:1}.ck-down{stroke:var(--c-down);stroke-width:1}.ckb-up{fill:var(--c-up)}.ckb-down{fill:var(--card);stroke:var(--c-down);stroke-width:1}
 @media (max-width:700px){.oif{grid-template-columns:repeat(2,minmax(0,1fr))}.tbl th:nth-child(2),.tbl td:nth-child(2),.tbl th:nth-child(5),.tbl td:nth-child(5){display:none}}
+
+/* ---------- Sectors today: diverging bars (gains right, losses left and hatched) */
+.dvs{display:grid;gap:4px;margin:6px 0}
+.dvr{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr);align-items:center;gap:0;font-size:13px;cursor:pointer;border-radius:6px;padding:2px 4px}
+.dvr:hover,.dvr:focus{background:var(--brand-soft);outline:none}
+.dvr .nm{color:var(--ink);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:10px}.dvr .nm small{color:var(--muted);font-weight:400;margin-left:6px}
+.dvr .neg,.dvr .pos{position:relative;height:20px;display:flex;align-items:center}
+.dvr .neg{justify-content:flex-end;border-right:1.5px solid var(--muted)}
+.dvr .neg i{display:block;height:14px;border-radius:4px 0 0 4px;background:repeating-linear-gradient(45deg,var(--c-down) 0 2px,var(--c-down-soft) 2px 5px);box-shadow:inset 0 0 0 1px var(--c-down)}
+.dvr .pos i{display:block;height:14px;border-radius:0 4px 4px 0;background:var(--c-up)}
+.dvr b{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;padding:0 6px}
+.dvr .neg b{order:-1}
+@media (max-width:700px){.dvr{grid-template-columns:96px minmax(0,1fr) minmax(0,1fr)}.dvr .nm small{display:none}.dvr b{font-size:11px;padding:0 4px}}

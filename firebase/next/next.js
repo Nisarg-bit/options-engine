@@ -478,7 +478,21 @@ function glance(p){
       ${rangeBar(v.low_1y,v.high_1y,v.last,`1-year range ${num(v.low_1y,2)} – ${num(v.high_1y,2)}`)}<div class="ends"><span>${num(v.low_1y,1)}</span><span>1-year range</span><span>${num(v.high_1y,1)}</span></div></article>`:''}
     </div><div class="grid3 wide">${['NIFTY','BANKNIFTY','SENSEX'].map(idx).join('')}</div>`;
 }
-/* sector heatmap: a squarified treemap; box size = turnover, colour = % change (diverging, clipped at ±3%) */
+/* sectors today: diverging horizontal bars, gains to the right, losses (hatched) to the left, sorted best to worst.
+   Replaced the turnover treemap on 25 Nov 2026; drawTree() below stays but finds no #tree and does nothing. */
+function sectorBars(s){
+  if(!s?.available) return `<article class="card"><p class="muted">Sector moves appear once stock data is collected.</p></article>`;
+  const all=(s.sectors||[]).filter(x=>fin(x.chg_pct)).sort((a,b)=>b.chg_pct-a.chg_pct), mx=Math.max(.5,...all.map(x=>Math.abs(x.chg_pct)));
+  const up=all.filter(x=>x.chg_pct>0).length, dn=all.filter(x=>x.chg_pct<0).length;
+  return `<article class="card"><header><h3>Sectors today</h3><span class="sp"></span><small class="muted"><b class="up">${up} up</b> · <b class="down">${dn} down</b> · average % change</small></header>
+    <p class="muted small">Bars to the right gained today, bars to the left (hatched) fell. Click or tap a sector to see its stock futures.</p>
+    <div class="dvs" role="list">${all.map(x=>{ const w=(Math.abs(x.chg_pct)/mx*100).toFixed(1), pos=x.chg_pct>=0;
+      return `<div class="dvr" role="listitem link" tabindex="0" data-sector="${esc(x.sector)}" data-tip="${esc(`${x.sector} ${fpc(x.chg_pct)} · ${x.n} stocks · turnover ₹${num(x.turnover_cr)} cr${fin(x.net_cr)?` · net flow ${cr(x.net_cr)}`:''}${(x.stocks||[]).length?' · '+x.stocks.slice(0,4).map(t=>`${t.symbol} ${fpc(t.chg_pct)}`).join(', '):''}`)}">
+        <span class="nm">${esc(x.sector)}<small>${x.n}</small></span>
+        <span class="neg">${pos?'':`<i style="width:${w}%"></i><b class="down">${fpc(x.chg_pct)}</b>`}</span>
+        <span class="pos">${pos?`<i style="width:${w}%"></i><b class="up">${fpc(x.chg_pct)}</b>`:''}</span></div>`; }).join('')}</div>
+    <p class="muted small">Leading: ${(s.leaders||[]).map(x=>`<b>${esc(x.sector)}</b> ${fpc(x.chg_pct)}`).join(', ')} · Lagging: ${(s.laggards||[]).map(x=>`<b>${esc(x.sector)}</b> ${fpc(x.chg_pct)}`).join(', ')}</p></article>`;
+}
 function hex2(c){ c=String(c).trim(); return [1,3,5].map(i=>parseInt(c.slice(i,i+2),16)); }
 function mixc(a,b,t){ const A=hex2(a),B=hex2(b); return `rgb(${A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')})`; }
 function tokens(){ const cs=getComputedStyle(document.documentElement); return {up:cs.getPropertyValue('--c-up'),down:cs.getPropertyValue('--c-down'),mid:cs.getPropertyValue('--c-heat-mid')}; }
@@ -722,7 +736,7 @@ function sectorView(name){
   const sk=S.more.secSort||'chg', sorted=rows.slice().sort(sk==='name'?(a,b)=>a.symbol.localeCompare(b.symbol):sk==='oi'?(a,b)=>Math.abs(b.oi_chg_pct||0)-Math.abs(a.oi_chg_pct||0):(a,b)=>b.price_chg_pct-a.price_chg_pct);
   const mx=Math.max(0.01,...rows.map(r=>Math.abs(r.price_chg_pct))), up=rows.filter(r=>r.price_chg_pct>0).length, dn=rows.filter(r=>r.price_chg_pct<0).length;
   const avg=agg?.chg_pct??(rows.reduce((a,r)=>a+r.price_chg_pct,0)/(rows.length||1));
-  return `${crumbs([['Markets','#markets'],['Sector heatmap','#markets'],[name,'']])}
+  return `${crumbs([['Markets','#markets'],['Sectors','#markets'],[name,'']])}
     <div class="hero slim"><p class="eyebrow">Sector · session ${esc(day(p.session))}</p><h1>${esc(name)} <span class="pill ${avg>=0?'':'warn'}">${fpc(avg)}</span></h1>
     <p class="muted">${rows.length} stock futures. Tap one to see its candlestick chart, VWAP and indicators.</p></div>
     <div class="kpis card" style="margin-bottom:14px"><div><span>Up / down</span><b><i class="up">${up}</i> / <i class="down">${dn}</i></b></div>
@@ -826,17 +840,13 @@ async function markets(){
   if(sub[1]==='stock'&&sub[2]) return await stockView(decodeURIComponent(sub[2]));
   const p=D.pulse; if(!p) return `<div class="empty">Market data is not published yet.</div>`;
   const rows=(p.stock_oi?.rows||[]).filter(r=>fin(r.price_chg_pct)); const s=p.sectors;
-  const J=[['m-mood','Mood'],['m-heat','Sector heatmap'],['m-gex','Index positioning'],['m-pos','Positions'],['m-52','52-week'],['m-move','Gainers & losers'],['m-flow','Money flow'],['m-ob','Order blocks']];
+  const J=[['m-mood','Mood'],['m-heat','Sectors'],['m-gex','Index positioning'],['m-pos','Positions'],['m-52','52-week'],['m-move','Gainers & losers'],['m-flow','Money flow'],['m-ob','Order blocks']];
   const gexHtml=await positioning();
   return `<div class="hero slim"><p class="eyebrow">Markets · session ${esc(day(p.session))}${p.generated?' · updated '+esc(hhmm(p.generated))+' IST':''}</p><h1>How the market is doing</h1>
     <p class="muted">The whole market at a glance, from the F&amp;O stocks and NSE's published numbers. Hover over or tap any chart for details.</p>
     <nav class="choices" aria-label="Sections">${J.map(([id,l])=>`<a class="chip" href="#markets" data-jump="${id}">${l}</a>`).join('')}</nav></div>
     <h2 class="sec" id="m-mood">1 · Mood</h2>${glance(p)}
-    <h2 class="sec" id="m-heat">2 · Sector heatmap</h2>
-    <article class="card"><header><h3>Sectors today</h3><span class="sp"></span><span class="heat-key"><span>−3%</span><i></i><span>+3%</span></span></header>
-      <p class="muted small">Box size is how much was traded today; colour is the average price change. Click or tap a sector to see its stock futures.</p>
-      ${s?.available?`<div class="tree" id="tree" role="img" aria-label="Sector heatmap"></div>
-      <p class="muted small">Leading: ${(s.leaders||[]).map(x=>`<b>${esc(x.sector)}</b> ${fpc(x.chg_pct)}`).join(', ')} · Lagging: ${(s.laggards||[]).map(x=>`<b>${esc(x.sector)}</b> ${fpc(x.chg_pct)}`).join(', ')}</p>`:'<p class="muted">The sector map appears once stock data is collected.</p>'}</article>
+    <h2 class="sec" id="m-heat">2 · Sectors today</h2>${sectorBars(s)}
     <h2 class="sec" id="m-gex">3 · Index positioning</h2>${gexHtml}
     <h2 class="sec" id="m-pos">4 · Who is building positions</h2>${positions(p.stock_oi,rows)}${oiTable(p.stock_oi)}
     <h2 class="sec" id="m-52">5 · 52-week highs and lows</h2><div class="grid2">${card52(rows,'hi')}${card52(rows,'lo')}</div>
@@ -1122,6 +1132,8 @@ function lab(){
 function bind(){
   $$('[data-replay]').forEach(b=>b.onclick=()=>{ location.hash=`#replay/${encodeURIComponent(b.dataset.replay)}/${b.dataset.wf}`; });
   $$('[data-jump]').forEach(a=>a.onclick=e=>{ e.preventDefault(); const t=document.getElementById(a.dataset.jump); if(t) t.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}); });
+  $$('.dvr[data-sector]').forEach(el=>{ const go=()=>{ location.hash='#markets/sector/'+encodeURIComponent(el.dataset.sector); };
+    el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } }; });
   $$('[data-stock]').forEach(el=>{ const go=()=>{ location.hash='#markets/stock/'+encodeURIComponent(el.dataset.stock); };
     el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); go(); } }; });
   $$('[data-secsort]').forEach(b=>b.onclick=()=>{ S.more.secSort=b.dataset.secsort; const y=scrollY; paint().then(()=>scrollTo(0,y)); });
