@@ -874,6 +874,7 @@ def release_memory(every=60):
     _last_trim["at"] = time.time()
     try:
         prune_cache(api._cache)
+        api.drop_old_parts()          # a replayed / archived session is not needed between passes
         import gc
         gc.collect()
         libc = _libc()
