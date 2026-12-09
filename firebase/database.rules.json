@@ -22,6 +22,10 @@
       ".read": true,
       ".write": false
     },
+    "ml": {
+      ".read": true,
+      ".write": false
+    },
     "daily": {
       ".read": true,
       ".write": false

@@ -17,6 +17,7 @@ One promise: **an options co-pilot that shows why it took or skipped every trade
 | **Index Agent Desk** (`#agentdesk`, opened from Lab) | The full desk, inside this site and in its theme: the agent graph, each agent's checks and decisions, timeline, chart and paper trade. `desk.js` and `desk.css` are copies of the live site's `firebase/public/agentdesk.*`. Their only changes: no extra nav button, and a "Back to Lab" link. The end of `next.css` points the desk's colour tokens at this site's tokens. |
 | **Lab sections** (`#lab/<section>`) | Every other section of the current site opens here too: Agent Pilot, Stock Futures, Options, Strategy builder, Option chain, Open interest, Structure price, Market Pulse, Market weather, Opportunity, The trade, Results, Learn the basics and Data health. They run from `lab/`, an embedded copy of `firebase/public`. The copy's changes: relative paths, no service worker or manifest, Firebase forced via `window.RTDB_URL`, and `lab-embed.js` / `lab-embed.css` added. The add-ons open the section, follow this site's light/dark choice, hide the old header and menu, and map every old colour token to this palette. The frame grows to fit the section, so the page has one scrollbar. |
 | **Lab** | Links to everything advanced on the current site (Index Agent Desk, Agent Pilot, chain, OI, research) and the list of all experiments. |
+| **Smart Money** (`ml/smart.html`, button on Markets) | Market Lab's Smart Money page (MIT, see `THIRD_PARTY.md`), in Market Lab's own look: every F&O stock's move since the open, the waterfall, the 20 strongest and weakest as tiles, sector chips, index cards, and a pop-up chart (1m / 5m / 15m / 1H) with order blocks, FVGs, structure, liquidity and VWAP. Its `/api/...` calls are answered in the browser by `ml/mlapi.js` from `/ml` (see Data); the chart's read is computed by `ml/mlsmc.js`. Replay, daily candles, the Swing Lab and research notes come in later phases (`docs/market-lab-views-plan-2026-12-09.md`). Preview with test data: `ml/smart.html?fixture=<file from ml_tape.py --once --out>`. |
 
 ## Charts
 
@@ -41,6 +42,7 @@ Read-only. It reads the same public Firebase data the current site publishes:
 - `/live/pulse`
 - `/agentdesk/index`
 - `/agentdesk/runs/<run>`
+- `/ml/tape` (Smart Money, streamed with EventSource: Firebase sends only the leaves that change) and `/ml/bars1m/<SYM>` (chart bars, when a chart opens). Written by `service/ml_tape.py`, which runs as its own service (`deploy/options-mltape.service`).
 
 It never writes, starts a run or places an order. Deployed on Firebase Hosting, it uses the hosting's own config. Locally, it falls back to the public database URL.
 

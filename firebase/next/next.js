@@ -910,6 +910,7 @@ async function markets(){
   const gexHtml=await positioning();
   return `<div class="hero slim"><p class="eyebrow">Markets · session ${esc(day(p.session))}${p.generated?' · updated '+esc(hhmm(p.generated))+' IST':''}</p><h1>How the market is doing</h1>
     <p class="muted">The whole market at a glance, from the F&amp;O stocks and NSE's published numbers. Hover over or tap any chart for details.</p>
+    <div class="actions"><a class="btn primary" href="ml/smart.html">Smart Money: every F&amp;O stock, live →</a></div>
     <nav class="choices" aria-label="Sections">${J.map(([id,l])=>`<a class="chip" href="#markets" data-jump="${id}">${l}</a>`).join('')}</nav></div>
     <h2 class="sec" id="m-mood">1 · Mood</h2>${glance(p)}
     <h2 class="sec" id="m-heat">2 · Sectors today</h2>${sectorBars(s)}
