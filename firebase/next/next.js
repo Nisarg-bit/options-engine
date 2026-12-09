@@ -480,18 +480,31 @@ function glance(p){
 }
 /* sectors today: diverging horizontal bars, gains to the right, losses (hatched) to the left, sorted best to worst.
    Replaced the turnover treemap on 25 Nov 2026; drawTree() below stays but finds no #tree and does nothing. */
+/* Phase 2.2: the same bars for Today / Week (5 sessions) / Month (21 sessions), with NIFTY's move over the
+   same window as a dashed line. Week and month: the MEDIAN of the sector's stocks (/live/pulse sectors.ret_1w,
+   ret_1m, from the daily history); today: the turnover-weighted average it always was. */
+const SECPER={'1d':['Today','today','turnover-weighted average of its stocks'],'1w':['Week','over the last 5 sessions','median of its stocks'],
+  '1m':['Month','over the last 21 sessions','median of its stocks']};
+const secVal=(x,p)=>p==='1d'?x.chg_pct:x['ret_'+p];
 function sectorBars(s){
   if(!s?.available) return `<article class="card"><p class="muted">Sector moves appear once stock data is collected.</p></article>`;
-  const all=(s.sectors||[]).filter(x=>fin(x.chg_pct)).sort((a,b)=>b.chg_pct-a.chg_pct), mx=Math.max(.5,...all.map(x=>Math.abs(x.chg_pct)));
-  const up=all.filter(x=>x.chg_pct>0).length, dn=all.filter(x=>x.chg_pct<0).length;
-  return `<article class="card"><header><h3>Sectors today</h3><span class="sp"></span><small class="muted"><b class="up">${up} up</b> · <b class="down">${dn} down</b> · average % change</small></header>
-    <p class="muted small">Bars to the right gained today, bars to the left (hatched) fell. Click or tap a sector to see its stock futures.</p>
-    <div class="dvs" role="list">${all.map(x=>{ const w=(Math.abs(x.chg_pct)/mx*100).toFixed(1), pos=x.chg_pct>=0;
-      return `<div class="dvr" role="listitem link" tabindex="0" data-sector="${esc(x.sector)}" data-tip="${esc(`${x.sector} ${fpc(x.chg_pct)} · ${x.n} stocks · turnover ₹${num(x.turnover_cr)} cr${fin(x.net_cr)?` · net flow ${cr(x.net_cr)}`:''}${(x.stocks||[]).length?' · '+x.stocks.slice(0,4).map(t=>`${t.symbol} ${fpc(t.chg_pct)}`).join(', '):''}`)}">
-        <span class="nm">${esc(x.sector)}<small>${x.n}</small></span>
-        <span class="neg">${pos?'':`<i style="width:${w}%"></i><b class="down">${fpc(x.chg_pct)}</b>`}</span>
-        <span class="pos">${pos?`<i style="width:${w}%"></i><b class="up">${fpc(x.chg_pct)}</b>`:''}</span></div>`; }).join('')}</div>
-    <p class="muted small">Leading: ${(s.leaders||[]).map(x=>`<b>${esc(x.sector)}</b> ${fpc(x.chg_pct)}`).join(', ')} · Lagging: ${(s.laggards||[]).map(x=>`<b>${esc(x.sector)}</b> ${fpc(x.chg_pct)}`).join(', ')}</p></article>`;
+  const hasPer=(s.sectors||[]).some(x=>fin(x.ret_1w)), per=hasPer&&SECPER[S.more.secPer]?S.more.secPer:'1d', [lab,span,how]=SECPER[per];
+  const all=(s.sectors||[]).filter(x=>fin(secVal(x,per))).sort((a,b)=>secVal(b,per)-secVal(a,per)), nifty=s.nifty?.[per];
+  const mx=Math.max(.5,...all.map(x=>Math.abs(secVal(x,per))),fin(nifty)?Math.abs(nifty):0);
+  const up=all.filter(x=>secVal(x,per)>0).length, dn=all.filter(x=>secVal(x,per)<0).length, ahead=fin(nifty)?all.filter(x=>secVal(x,per)>nifty).length:null;
+  const nw=fin(nifty)?(Math.abs(nifty)/mx*100).toFixed(1):null;
+  const tip=x=>[`${x.sector}: today ${fpc(x.chg_pct)}`,fin(x.ret_1w)?`week ${fpc(x.ret_1w)}`:'',fin(x.ret_1m)?`month ${fpc(x.ret_1m)}`:'',
+    fin(x['rel_'+per])?`${x['rel_'+per]>=0?'ahead of':'behind'} NIFTY by ${Math.abs(x['rel_'+per]).toFixed(2)} pts ${span}`:'',`${x.n} stocks`].filter(Boolean).join(' · ');
+  return `<article class="card"><header><h3>Sectors · ${esc(lab)}</h3><span class="sp"></span>
+      ${hasPer?`<div class="seg" role="group" aria-label="Period">${Object.entries(SECPER).map(([k,[l]])=>`<button data-secper="${k}" aria-pressed="${per===k}">${l}</button>`).join('')}</div>`:''}</header>
+    <p class="muted small"><b class="up">${up} up</b> · <b class="down">${dn} down</b> ${esc(span)}${ahead!=null?` · <b>${ahead}</b> of ${all.length} ahead of NIFTY`:''}. Each bar is the ${esc(how)}${fin(nifty)?`; the dashed line is <b>NIFTY ${fpc(nifty)}</b>`:''}. Click or tap a sector to see its stock futures.</p>
+    <div class="dvs" role="list">${all.map(x=>{ const v=secVal(x,per), w=(Math.abs(v)/mx*100).toFixed(1), pos=v>=0, r=x['rel_'+per];
+      const mark=nw==null?'':nifty>=0?['',`<em class="nmark" style="left:${nw}%"></em>`]:[`<em class="nmark" style="right:${nw}%"></em>`,''];
+      return `<div class="dvr" role="listitem link" tabindex="0" data-sector="${esc(x.sector)}" data-tip="${esc(tip(x))}">
+        <span class="nm">${esc(x.sector)}<small>${fin(r)?`${r>=0?'+':'−'}${Math.abs(r).toFixed(1)} vs N`:x.n}</small></span>
+        <span class="neg">${mark[0]||''}${pos?'':`<i style="width:${w}%"></i><b class="down">${fpc(v)}</b>`}</span>
+        <span class="pos">${mark[1]||''}${pos?`<i style="width:${w}%"></i><b class="up">${fpc(v)}</b>`:''}</span></div>`; }).join('')}</div>
+    <p class="muted small">Leading: ${all.slice(0,2).map(x=>`<b>${esc(x.sector)}</b> ${fpc(secVal(x,per))}`).join(', ')} · Lagging: ${all.slice(-2).reverse().map(x=>`<b>${esc(x.sector)}</b> ${fpc(secVal(x,per))}`).join(', ')}${per!=='1d'?' · prices adjusted for splits and bonuses':''}</p></article>`;
 }
 function hex2(c){ c=String(c).trim(); return [1,3,5].map(i=>parseInt(c.slice(i,i+2),16)); }
 function mixc(a,b,t){ const A=hex2(a),B=hex2(b); return `rgb(${A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')})`; }
@@ -559,7 +572,8 @@ function flows(p){
   let chart=''; const h=x?.history||[];
   if(h.length>1){ const W=560,H=170,L=46,R=8,T=10,B=20, vs=h.flatMap(d=>[d.fii_net_cr||0,d.dii_net_cr||0]), tk=niceTicks(Math.min(0,...vs),Math.max(0,...vs),3);
     const yl=Math.min(0,...vs,tk[0]), yh=Math.max(0,...vs,tk[tk.length-1]), Y=scale(yl,yh,H-B,T), slot=(W-L-R)/h.length, bw=Math.max(3,Math.min(16,(slot-6)/2));
-    const bar=(x0,v,c,lab,d)=>{ const y=Y(v), y0=Y(0); return `<rect x="${x0.toFixed(1)}" y="${Math.min(y,y0).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,Math.abs(y-y0)).toFixed(1)}" rx="2" class="${c}" tabindex="0" data-tip="${esc(`${day(d)} · ${lab} net ${cr(v)}`)}"/>`; };
+    const bar=(x0,v,c,lab,d)=>{ if(!fin(v)) return '';      /* a day NSE published without figures (3 Dec 2026) */
+      const y=Y(v), y0=Y(0); return `<rect x="${x0.toFixed(1)}" y="${Math.min(y,y0).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,Math.abs(y-y0)).toFixed(1)}" rx="2" class="${c}" tabindex="0" data-tip="${esc(`${day(d)} · ${lab} net ${cr(v)}`)}"/>`; };
     chart=`<figure class="viz"><figcaption>Institutional cash flows <span class="muted">· net buying (+) or selling (−) per day, ₹ crore</span></figcaption>
       <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="FII and DII net cash flows, last ${h.length} days">
       ${tk.map(v=>`<line x1="${L}" x2="${W-R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="${v===0?'v-zero':'v-grid'}"/><text x="${L-6}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end" class="v-lbl">${kRs(v)}</text>`).join('')}
@@ -736,19 +750,23 @@ function sectorView(name){
   const sk=S.more.secSort||'chg', sorted=rows.slice().sort(sk==='name'?(a,b)=>a.symbol.localeCompare(b.symbol):sk==='oi'?(a,b)=>Math.abs(b.oi_chg_pct||0)-Math.abs(a.oi_chg_pct||0):(a,b)=>b.price_chg_pct-a.price_chg_pct);
   const mx=Math.max(0.01,...rows.map(r=>Math.abs(r.price_chg_pct))), up=rows.filter(r=>r.price_chg_pct>0).length, dn=rows.filter(r=>r.price_chg_pct<0).length;
   const avg=agg?.chg_pct??(rows.reduce((a,r)=>a+r.price_chg_pct,0)/(rows.length||1));
+  const wkmo=Object.fromEntries((agg?.stocks||[]).filter(t=>fin(t.ret_1w)||fin(t.ret_1m)).map(t=>[t.symbol,t]));
   return `${crumbs([['Markets','#markets'],['Sectors','#markets'],[name,'']])}
     <div class="hero slim"><p class="eyebrow">Sector · session ${esc(day(p.session))}</p><h1>${esc(name)} <span class="pill ${avg>=0?'':'warn'}">${fpc(avg)}</span></h1>
     <p class="muted">${rows.length} stock futures. Tap one to see its candlestick chart, VWAP and indicators.</p></div>
     <div class="kpis card" style="margin-bottom:14px"><div><span>Up / down</span><b><i class="up">${up}</i> / <i class="down">${dn}</i></b></div>
-      ${agg?`<div><span>Turnover today</span><b>₹${num(agg.turnover_cr)} cr</b></div><div><span>Estimated net flow</span><b class="${cls(agg.net_cr)}">${cr(agg.net_cr)}</b></div>`:''}</div>
+      ${agg?`<div><span>Turnover today</span><b>₹${num(agg.turnover_cr)} cr</b></div><div><span>Estimated net flow</span><b class="${cls(agg.net_cr)}">${cr(agg.net_cr)}</b></div>`:''}
+      ${['1w','1m'].filter(k=>fin(agg?.['ret_'+k])).map(k=>{ const r=agg['rel_'+k]; return `<div><span>${k==='1w'?'This week (5 sessions)':'This month (21 sessions)'}</span><b class="${cls(agg['ret_'+k])}">${fpc(agg['ret_'+k])}</b>
+        ${fin(r)?`<small class="${cls(r)}">${r>=0?'ahead of':'behind'} NIFTY (${fpc(p.sectors?.nifty?.[k])}) by ${Math.abs(r).toFixed(2)} pts</small>`:''}</div>`; }).join('')}</div>
     <div class="row-head"><h2 class="sec" style="margin:0">Stock futures</h2><span class="sp"></span>
       <div class="seg" role="group" aria-label="Sort">${[['chg','Change'],['oi','OI change'],['name','Name']].map(([k,l])=>`<button data-secsort="${k}" aria-pressed="${sk===k}">${l}</button>`).join('')}</div></div>
-    <div class="card stocklist">${sorted.map(r=>`<a class="srow" href="#markets/stock/${encodeURIComponent(r.symbol)}">
-      <span class="sn"><b>${esc(r.symbol)}</b><small class="muted">${num(r.last,2)}</small></span>
+    <div class="card stocklist">${sorted.map(r=>{ const per=wkmo[r.symbol]||{}; return `<a class="srow" href="#markets/stock/${encodeURIComponent(r.symbol)}">
+      <span class="sn"><b>${esc(r.symbol)}</b><small class="muted">${num(r.last,2)}${fin(per.ret_1w)?` · W <i class="${cls(per.ret_1w)}">${fpc(per.ret_1w)}</i>`:''}${fin(per.ret_1m)?` · M <i class="${cls(per.ret_1m)}">${fpc(per.ret_1m)}</i>`:''}</small></span>
       <span class="dvb" aria-hidden="true"><i class="${r.price_chg_pct<0?'neg':'pos'}" style="${r.price_chg_pct<0?'right':'left'}:50%;width:${(Math.abs(r.price_chg_pct)/mx*50).toFixed(1)}%"></i></span>
       <b class="sc ${cls(r.price_chg_pct)}">${fpc(r.price_chg_pct)}</b>
       <span class="sr"><span class="pill ${/^(long buildup|short covering)$/.test(r.read)?'':'warn'}">${esc(READW[r.read]||r.read||'—')}</span><small class="muted">OI ${fpc(r.oi_chg_pct)}</small></span>
-      <span class="go" aria-hidden="true">›</span></a>`).join('')}</div>`;
+      <span class="go" aria-hidden="true">›</span></a>`; }).join('')}</div>
+    ${Object.keys(wkmo).length?`<p class="muted small">W / M: the stock's cash price over the last 5 / 21 sessions, adjusted for splits and bonuses.</p>`:''}`;
 }
 /* indicators: one entry each. To add one, add an entry here (calc returns a series aligned to the candles). */
 const IND={
@@ -758,8 +776,8 @@ const IND={
   sma20:{label:'SMA 20',kind:'line',cls:'i-sma',calc:k=>sma(k.c,20)},
   bb:{label:'Bollinger 20, 2',kind:'band',cls:'i-bb',calc:k=>boll(k.c,20,2)},
   st:{label:'Supertrend 7, 3',kind:'line',cls:'i-st',calc:k=>supertrend(k,7,3)},
-  orb:{label:'Opening range (09:15–09:30)',kind:'levels',cls:'i-lvl',calc:k=>k.h.length?[['OR high',k.h[0]],['OR low',k.l[0]]]:[]},
-  pdc:{label:'Previous close',kind:'levels',cls:'i-lvl2',calc:(k,r)=>fin(r?.last)&&fin(r?.price_chg_pct)?[['Prev close',r.last/(1+r.price_chg_pct/100)]]:[]},
+  orb:{label:'Opening range (09:15–09:30)',kind:'levels',cls:'i-lvl',calc:k=>k.daily?[]:k.orb?[['OR high',k.orb[0]],['OR low',k.orb[1]]]:k.h.length?[['OR high',k.h[0]],['OR low',k.l[0]]]:[]},
+  pdc:{label:'Previous close',kind:'levels',cls:'i-lvl2',calc:(k,r)=>!k.daily&&fin(r?.last)&&fin(r?.price_chg_pct)?[['Prev close',r.last/(1+r.price_chg_pct/100)]]:[]},
   rsi:{label:'RSI 14',kind:'panel',cls:'i-rsi',calc:k=>rsi(k.c,14)}};
 function sma(a,n){ return a.map((_,i)=>i<n-1?null:a.slice(i-n+1,i+1).reduce((s,v)=>s+v,0)/n); }
 function ema(a,n){ const k=2/(n+1), out=[]; let e=null; a.forEach((v,i)=>{ if(i<n-1){ out.push(null); return; } e=e==null?a.slice(0,n).reduce((s,x)=>s+x,0)/n:v*k+e*(1-k); out.push(e); }); return out; }
@@ -775,6 +793,45 @@ function supertrend(k,n,m){ const N=k.c.length, tr=[], out=Array(N).fill(null); 
     if(up&&k.c[i]<fl) up=false; else if(!up&&k.c[i]>fu) up=true; out[i]=up?fl:fu; } return out; }
 function indOn(){ try{ const s=JSON.parse(localStorage.getItem('nd-ind')||'null'); if(Array.isArray(s)) return s.filter(x=>IND[x]); }catch(e){} return Object.keys(IND).filter(k=>IND[k].def); }
 function setInd(list){ try{ localStorage.setItem('nd-ind',JSON.stringify(list)); }catch(e){} }
+/* Phase 2.4: timeframes. `fut` is the original chart (nearest-month future, 15-minute, today). The rest are
+   the stock's CASH price: 5m / 15m / 1h built here from the 1-minute bars Smart Money's tape publishes for
+   the last five sessions (/ml/bars1m/<KEY>), and Daily from the evening history (/daily/<KEY>), adjusted
+   for splits and bonuses. */
+const TF={fut:['15m · future','15-minute candles of the nearest-month future, today'],m5:['5m','5-minute candles of the cash price, last 2 sessions'],
+  m15:['15m','15-minute candles of the cash price, last 5 sessions'],h1:['1h','1-hour candles of the cash price, last 5 sessions'],
+  d1:['Daily','Daily candles of the cash price, about a year, adjusted for splits and bonuses']};
+function tfGet(){ try{ const t=localStorage.getItem('nd-tf'); if(TF[t]) return t; }catch(e){} return 'fut'; }
+const fbk=s=>String(s).replace(/[.$#[\]/]/g,'_');
+const BARS1M={}, DAILYC={};
+async function bars1m(sym){ const c=BARS1M[sym]; if(c&&Date.now()-c.at<60000) return c.d;
+  try{ const d=await getJ(`ml/bars1m/${encodeURIComponent(fbk(sym))}`); BARS1M[sym]={d,at:Date.now()}; return d; }catch(e){ return c?.d||null; } }
+async function dailyCandles(sym){ const c=DAILYC[sym]; if(c&&Date.now()-c.at<3600000) return c.d;
+  try{ const d=await getJ(`daily/${encodeURIComponent(fbk(sym))}`); DAILYC[sym]={d,at:Date.now()}; return d; }catch(e){ return c?.d||null; } }
+const mm2t=m=>{ const t=555+m; return `${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`; };   // minute 0 = 09:15
+function fromMinutes(days,n,sessions){
+  /* days: {date: [[o,h,l,c,v], ...] one per minute from 09:15} (Firebase may hand back an object when bars are missing) */
+  const ds=Object.keys(days||{}).sort().slice(-sessions), k={t:[],o:[],h:[],l:[],c:[],vwap:[],tick:[],session:ds[ds.length-1]};
+  ds.forEach((d,di)=>{ const raw=days[d], bars=Array.isArray(raw)?raw.map((b,m)=>[m,b]):Object.entries(raw||{}).map(([m,b])=>[+m,b]).sort((a,b)=>a[0]-b[0]);
+    let pv=0, vv=0, g=null, gb=-1; const last=di===ds.length-1;
+    if(ds.length>1) k.tick.push([k.c.length, day(d)]);
+    const push=()=>{ k.t.push(`${day(d)} ${g.t}`); k.o.push(g.o); k.h.push(g.h); k.l.push(g.l); k.c.push(g.c); k.vwap.push(g.vw); };
+    for(const [m,b] of bars){ if(!Array.isArray(b)||!fin(b[3])) continue; const [o,h,l,c,v]=b;
+      pv+=((h+l+c)/3)*(v||0); vv+=(v||0);
+      if(last&&m<15) k.orb=k.orb?[Math.max(k.orb[0],h),Math.min(k.orb[1],l)]:[h,l];
+      const bk=Math.floor(m/n); if(bk!==gb){ if(g) push(); gb=bk; g={t:mm2t(bk*n),o,h,l,c}; } else { g.h=Math.max(g.h,h); g.l=Math.min(g.l,l); g.c=c; }
+      g.vw=vv?pv/vv:null; }
+    if(g) push(); });
+  if(ds.length===1) k.tick=k.t.map((t,i)=>[i,t.slice(-5)]).filter(([,t])=>/^(09:15|11:15|13:15|15:15)$/.test(t));
+  return k.c.length?k:null;
+}
+function fromDaily(d,sessions=250){
+  if(!d||!(d.c||[]).length) return null;
+  const s=Math.max(0,d.c.length-sessions), k={t:d.t.slice(s).map(x=>day(x)+' '+x.slice(0,4)),o:d.o.slice(s),h:d.h.slice(s),l:d.l.slice(s),c:d.c.slice(s),tick:[],daily:true,session:d.t[d.t.length-1]};
+  let mo=''; d.t.slice(s).forEach((x,i)=>{ if(x.slice(0,7)!==mo){ mo=x.slice(0,7); k.tick.push([i,MON[+x.slice(5,7)-1]+(x.slice(5,7)==='01'?' '+x.slice(2,4):'')]); } });
+  if(k.tick.length>8){ const step=Math.ceil(k.tick.length/8); k.tick=k.tick.filter((_,i)=>i%step===0); }
+  k.actions=(d.actions||[]).filter(a=>a.date>=d.t[s]);
+  return k;
+}
 const CANDLES={};
 async function candles(sym){ const c=CANDLES[sym]; if(c&&Date.now()-c.at<60000) return c.d; try{ const d=await getJ(`candles/fut/${encodeURIComponent(sym)}`); CANDLES[sym]={d,at:Date.now()}; return d; }catch(e){ return c?.d||null; } }
 function candleChart(k,r,on){
@@ -789,7 +846,7 @@ function candleChart(k,r,on){
   const tk=niceTicks(lo,hi,4);
   const path=v=>{ let d='',pen=false; v.forEach((y,i)=>{ if(!fin(y)){ pen=false; return; } d+=(pen?'L':'M')+P(X(i),Y(y))+' '; pen=true; }); return d; };
   const endLbl=(v,lab,c)=>{ let i=v.length-1; while(i>=0&&!fin(v[i])) i--; return i<0?'':`<text x="${W-R+4}" y="${(Y(v[i])+4).toFixed(1)}" class="v-lbl ${c}">${esc(lab)}</text>`; };
-  let svg=`<svg viewBox="0 0 ${W} ${H}" class="cchart" role="img" aria-label="15-minute candles for ${esc(r?.symbol||'')} ${esc(k.session||'')}${on.length?' with '+on.map(x=>IND[x].label).join(', '):''}">`;
+  let svg=`<svg viewBox="0 0 ${W} ${H}" class="cchart" role="img" aria-label="${esc(k.label||'15-minute candles')} for ${esc(r?.symbol||'')} ${esc(k.session||'')}${on.length?' with '+on.map(x=>IND[x].label).join(', '):''}">`;
   svg+=tk.map(v=>`<line x1="${L}" x2="${W-R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="v-grid"/><text x="${W-R+4}" y="${(Y(v)+4).toFixed(1)}" class="v-lbl axis">${num(v,v<100?2:1)}</text>`).join('');
   if(band){ const top=band.map((b,i)=>b?P(X(i),Y(b[2])):null).filter(Boolean), bot=band.map((b,i)=>b?P(X(i),Y(b[0])):null).filter(Boolean).reverse();
     if(top.length>1) svg+=`<path d="M${top.join(' L')} L${bot.join(' L')} Z" class="i-bb-fill"/><path d="${path(band.map(b=>b?b[2]:null))}" class="i-line i-bb"/><path d="${path(band.map(b=>b?b[0]:null))}" class="i-line i-bb"/>`+endLbl(band.map(b=>b?b[2]:null),'BB','i-bb-t'); }
@@ -797,7 +854,9 @@ function candleChart(k,r,on){
   for(let i=0;i<N;i++){ const o=k.o[i],c=k.c[i],up=c>=o,x=X(i), y1=Y(Math.max(o,c)), y2=Y(Math.min(o,c));
     svg+=`<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${Y(k.h[i]).toFixed(1)}" y2="${Y(k.l[i]).toFixed(1)}" class="${up?'k-up':'k-dn'}"/><rect x="${(x-bw/2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,y2-y1).toFixed(1)}" rx="1.5" class="${up?'k-upb':'k-dnb'}"/>`; }
   svg+=lines.map(s=>`<path d="${path(s.v)}" class="i-line ${IND[s.x].cls}"/>`+endLbl(s.v,IND[s.x].label.split(' (')[0],IND[s.x].cls+'-t')).join('');
-  const ticks=k.t.map((t,i)=>[t,i]).filter(([t])=>(small?/^(09:15|11:15|13:15|15:15)$/:/^(09:15|10:15|11:15|12:15|13:15|14:15|15:15)$/).test(t));
+  const ticks=k.tick?k.tick.map(([i,t])=>[t,i]).filter((_,j,a)=>!small||a.length<=5||j%2===0)
+    :k.t.map((t,i)=>[t,i]).filter(([t])=>(small?/^(09:15|11:15|13:15|15:15)$/:/^(09:15|10:15|11:15|12:15|13:15|14:15|15:15)$/).test(t));
+  if(k.tick&&!k.daily&&ticks.length>1) svg+=ticks.slice(1).map(([,i])=>`<line x1="${(X(i)-slot/2).toFixed(1)}" x2="${(X(i)-slot/2).toFixed(1)}" y1="${T}" y2="${mainB}" class="v-grid sess"/>`).join('');
   svg+=ticks.map(([t,i])=>`<text x="${X(i).toFixed(1)}" y="${(panel?H-6:H-6)}" text-anchor="middle" class="v-lbl">${t}</text>`).join('');
   if(panel){ const rv=IND.rsi.calc(k), pT=mainB+26, pB=H-24, RY=scale(0,100,pB,pT);
     svg+=`<text x="${L}" y="${pT-6}" class="v-lbl strong">RSI 14</text>`+[30,50,70].map(v=>`<line x1="${L}" x2="${W-R}" y1="${RY(v).toFixed(1)}" y2="${RY(v).toFixed(1)}" class="${v===50?'v-grid':'v-ref i-rsi-ref'}"/><text x="${W-R+4}" y="${(RY(v)+4).toFixed(1)}" class="v-lbl axis">${v}</text>`).join('');
@@ -809,20 +868,27 @@ function candleChart(k,r,on){
   return svg+'</svg>';
 }
 async function stockView(sym){
-  const p=D.pulse, r=(p?.stock_oi?.rows||[]).find(x=>x.symbol===sym), sec=r?.sector||'Others', k=await candles(sym), on=indOn();
+  const p=D.pulse, r=(p?.stock_oi?.rows||[]).find(x=>x.symbol===sym), sec=r?.sector||'Others', on=indOn(), tf=tfGet();
+  const kf=await candles(sym);                                  // the future's 15-minute day: always, for the Today card
+  let kc=kf;
+  if(tf==='m5'||tf==='m15'||tf==='h1'){ kc=fromMinutes(await bars1m(sym),{m5:5,m15:15,h1:60}[tf],tf==='m5'?2:5); }
+  else if(tf==='d1'){ kc=fromDaily(await dailyCandles(sym)); }
+  if(kc) kc.label=TF[tf][1];
+  const k=kf&&(kf.c||[]).length?kf:kc;                         // Today card falls back to the chart's data
   const head=`${crumbs([['Markets','#markets'],[sec,`#markets/sector/${encodeURIComponent(sec)}`],[sym,'']])}
     <div class="hero slim"><p class="eyebrow">Stock future · ${esc(sec)}${k?.session?` · session ${esc(day(k.session))}`:''}</p>
     <h1>${esc(sym)} ${r?`<span class="num">${num(r.last,2)}</span> <span class="pill ${r.price_chg_pct>=0?'':'warn'}">${fpc(r.price_chg_pct)}</span>`:''}</h1></div>`;
-  if(!k||!(k.c||[]).length) return head+`<div class="empty">No candles are published for ${esc(sym)} yet.</div>`;
+  const tfBar=`<div class="seg tfbar" role="group" aria-label="Timeframe">${Object.entries(TF).map(([key,[l]])=>`<button data-tf="${key}" aria-pressed="${tf===key}">${l}</button>`).join('')}</div>`;
+  if(!k||!(k.c||[]).length) return head+`<div class="card chartcard">${tfBar}<div class="empty">No candles are published for ${esc(sym)} yet${tf!=='fut'?' in this timeframe':''}.</div></div>`;
   const n=k.c.length, last=k.c[n-1], vw=(k.vwap||[]).filter(fin).slice(-1)[0], dayH=Math.max(...k.h), dayL=Math.min(...k.l), pdc=r&&fin(r.price_chg_pct)?r.last/(1+r.price_chg_pct/100):null;
   const vsV=fin(vw)?(last-vw)/vw*100:null;
   const plain=`${sym} is ${r?(r.price_chg_pct>=0?'up ':'down ')+Math.abs(r.price_chg_pct).toFixed(2)+'% today':'trading'}${fin(vsV)?`, ${vsV>=0?'above':'below'} its VWAP by ${Math.abs(vsV).toFixed(2)}%`:''}${r?.read?`, with ${READW[r.read]||r.read}`:''}.`;
   const pos52=r&&fin(r.hi52)&&fin(r.lo52)?rangeBar(r.lo52,r.hi52,r.last,`52-week low ${num(r.lo52,2)}, high ${num(r.hi52,2)}`):'';
   return head+`<p class="lead">${esc(plain)}</p>
-    <div class="card chartcard"><div class="row-head"><h3>15-minute candles</h3><span class="sp"></span><small class="muted">hover or tap a candle for its prices</small></div>
-      <div class="indbar" role="group" aria-label="Indicators">${Object.entries(IND).map(([key,o])=>`<button class="ichip" data-ind="${key}" aria-pressed="${on.includes(key)}"><i class="sw ${o.cls}"></i>${esc(o.label)}</button>`).join('')}</div>
-      ${candleChart(k,r,on)}
-      <p class="small muted">Solid candles closed lower than they opened; hollow candles closed higher. Indicators are computed in your browser from these candles. Want another indicator? Ask and it can be added.</p></div>
+    <div class="card chartcard"><div class="row-head"><h3>${esc({fut:'15-minute candles · future',m5:'5-minute candles',m15:'15-minute candles',h1:'Hourly candles',d1:'Daily candles'}[tf])}</h3><span class="sp"></span>${tfBar}</div>
+      <div class="indbar" role="group" aria-label="Indicators">${Object.entries(IND).filter(([key])=>!(tf==='d1'&&['vwap','orb','pdc'].includes(key))).map(([key,o])=>`<button class="ichip" data-ind="${key}" aria-pressed="${on.includes(key)}"><i class="sw ${o.cls}"></i>${esc(o.label)}</button>`).join('')}</div>
+      ${kc&&(kc.c||[]).length?candleChart(kc,r,tf==='d1'?on.filter(x=>!['vwap','orb','pdc'].includes(x)):on):`<div class="empty">No ${esc(TF[tf][0])} candles published for ${esc(sym)} yet.</div>`}
+      <p class="small muted">${esc(TF[tf][1])}. Solid candles closed lower than they opened; hollow candles closed higher. Hover or tap a candle for its prices. Indicators are computed in your browser from these candles.${tf==='d1'&&(kc?.actions||[]).length?` Earlier prices adjusted for a split, bonus or demerger on ${kc.actions.map(a=>`${day(a.date)} ${a.date.slice(0,4)} (×${+(+a.factor).toFixed(4)})`).join(', ')}.`:''}</p></div>
     <div class="grid2">
       <article class="card"><h3>Today</h3><div class="kpis">
         <div><span>Open</span><b>${num(k.o[0],2)}</b></div><div><span>High</span><b>${num(dayH,2)}</b></div><div><span>Low</span><b>${num(dayL,2)}</b></div>
@@ -1136,6 +1202,8 @@ function bind(){
     el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } }; });
   $$('[data-stock]').forEach(el=>{ const go=()=>{ location.hash='#markets/stock/'+encodeURIComponent(el.dataset.stock); };
     el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); go(); } }; });
+  $$('[data-tf]').forEach(b=>b.onclick=()=>{ try{ localStorage.setItem('nd-tf',b.dataset.tf); }catch(e){} const y=scrollY; paint().then(()=>scrollTo(0,y)); });
+  $$('[data-secper]').forEach(b=>b.onclick=()=>{ S.more.secPer=b.dataset.secper; const y=scrollY; paint().then(()=>scrollTo(0,y)); });
   $$('[data-secsort]').forEach(b=>b.onclick=()=>{ S.more.secSort=b.dataset.secsort; const y=scrollY; paint().then(()=>scrollTo(0,y)); });
   $$('[data-ind]').forEach(b=>b.onclick=()=>{ const on=indOn(), k=b.dataset.ind; setInd(on.includes(k)?on.filter(x=>x!==k):[...on,k]); const y=scrollY; paint().then(()=>scrollTo(0,y)); });
   const keep=f=>{ const y=scrollY; f(); paint().then(()=>scrollTo(0,y)); };

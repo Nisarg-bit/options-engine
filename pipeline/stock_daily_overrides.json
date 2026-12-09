@@ -1,0 +1,11 @@
+{
+  "_about": "Hand-kept corporate actions for pipeline/stock_daily.py, checked 9 Dec 2026 against every overnight gap the automatic rule left out. factor = new price / old price. Demergers have no standard ratio: their factor is the ex-date open / previous close, the usual approximation.",
+  "add": [
+    {"symbol": "NBCC", "date": "2024-10-07", "factor": 0.666667, "note": "bonus 1:2 (opened 5% off the exact ratio)"},
+    {"symbol": "SIEMENS", "date": "2025-04-07", "factor": 0.497144, "note": "demerger of Siemens Energy India: 2450 / 4928.15"},
+    {"symbol": "ADANIPOWER", "date": "2025-09-22", "factor": 0.2, "note": "split 1:5 (rallied ~20% on the day)"},
+    {"symbol": "TMPV", "date": "2025-10-14", "factor": 0.605373, "note": "Tata Motors demerger: 400 / 660.75"},
+    {"symbol": "VEDL", "date": "2026-04-30", "factor": 0.374224, "note": "Vedanta demerger: 289.5 / 773.6"}
+  ],
+  "remove": []
+}

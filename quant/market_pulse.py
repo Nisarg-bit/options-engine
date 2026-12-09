@@ -126,6 +126,55 @@ def sector_map(tbl, lead=2):
             "laggards": [{"sector": r["sector"], "chg_pct": r["chg_pct"]} for r in by_chg[:lead]]}
 
 
+PERIODS = {"1w": 5, "1m": 21}       # trading sessions
+
+
+def window_return(closes, n, live=None):
+    """% return over the last `n` sessions, or None.
+
+    closes: adjusted daily closes, oldest first, ending with the newest COMPLETED session.
+    live:   today's price while today's session is not in `closes` yet; then today counts as one
+            of the n sessions, so the base is n-1 sessions before the newest completed close."""
+    if live is not None:
+        if len(closes) < n or not live:
+            return None
+        base = closes[-n]
+        return _pct(live, base)
+    if len(closes) < n + 1:
+        return None
+    return _pct(closes[-1], closes[-(n + 1)])
+
+
+def sector_periods(sector_map_out, stock_returns, nifty, periods=PERIODS):
+    """Add week and month to sector_map()'s output, and each sector against NIFTY.
+
+    sector_map_out: what sector_map() returned (changed in place and returned)
+    stock_returns:  {symbol: {"1w": pct or None, "1m": pct or None}}
+    nifty:          {"1d": pct, "1w": pct, "1m": pct} (any may be None)
+
+    Per sector: ret_<p> = MEDIAN of its stocks' returns over the period (Market Lab's method, so one
+    big mover cannot carry a sector), with n_<p> the stocks counted; rel_<p> = ret_<p> - NIFTY's.
+    rel_1d uses the existing turnover-weighted chg_pct. Each stock row gets ret_1w / ret_1m."""
+    if not sector_map_out.get("available"):
+        return sector_map_out
+    sector_map_out["nifty"] = {k: nifty.get(k) for k in ("1d", *periods)}
+    for row in sector_map_out["sectors"]:
+        n1 = nifty.get("1d")
+        row["rel_1d"] = None if n1 is None or row.get("chg_pct") is None else round(row["chg_pct"] - n1, 2)
+        for p in periods:
+            vals = []
+            for s in row.get("stocks", []):
+                v = (stock_returns.get(s["symbol"]) or {}).get(p)
+                s[f"ret_{p}"] = v
+                if v is not None:
+                    vals.append(v)
+            med = round(float(np.median(vals)), 2) if vals else None
+            row[f"ret_{p}"], row[f"n_{p}"] = med, len(vals)
+            np_ = nifty.get(p)
+            row[f"rel_{p}"] = None if med is None or np_ is None else round(med - np_, 2)
+    return sector_map_out
+
+
 # --------------------------------------------------------------- futures OI
 
 def classify_oi(d_price, d_oi, eps=0.0005):

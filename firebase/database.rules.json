@@ -21,6 +21,10 @@
     "timemachine": {
       ".read": true,
       ".write": false
+    },
+    "daily": {
+      ".read": true,
+      ".write": false
     }
   }
 }

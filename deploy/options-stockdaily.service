@@ -1,0 +1,30 @@
+[Unit]
+Description=Daily cash history of the F&O stocks (Phase 2.1)
+After=network-online.target options-hl52.service
+Wants=network-online.target
+
+# Keeps data/stock_daily/daily.parquet: every session since Jul 2024 (OHLC, volume,
+# turnover), never trimmed, renames joined on ISIN, splits and bonuses applied when
+# read. Same NSE equity bhavcopy as hl52.py, which is left untouched. See stock_daily.py.
+# --publish (Phase 2.4) then writes each stock's adjusted daily candles to /daily/<KEY>
+# in Firebase, for the stock page's 1D chart.
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu
+EnvironmentFile=-/home/ubuntu/.env
+ExecStart=/home/ubuntu/.venv/bin/python stock_daily.py --update --publish
+Nice=15
+MemoryHigh=250M
+MemoryMax=350M
+OOMScoreAdjust=700
+TimeoutStartSec=2400
+ProtectSystem=strict
+ReadWritePaths=/home/ubuntu/data/stock_daily
+PrivateTmp=true
+NoNewPrivileges=true
+Environment=PYTHONDONTWRITEBYTECODE=1 MALLOC_ARENA_MAX=2
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=stockdaily
