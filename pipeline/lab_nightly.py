@@ -77,7 +77,15 @@ def swing_nodes(cont, trades=None):
                 stats.append([side, strat, ex, st["n"], st["win"], st["avg_R"]])
         recent = t[[(a, b, c) in held for a, b, c in zip(t["side"], t["strat"], t["exit"])]]
         recent = recent.sort_values("d_in").tail(SYM_TRADES)
-        per[fb_key(sym)] = {"sym": sym, "stats": stats,
+        # every trade on this stock of each rule (with that rule's best exit across all stocks), for the boxes
+        # on the stock page's Daily chart: [rule#, d_in, d_out, entry, exit_px, stop, ref, net %, R]
+        rules = sorted({(a, b) for a, b in zip(t["side"], t["strat"]) if (a, b) in best})
+        rix = {k: n for n, k in enumerate(rules)}
+        mine = t[[(a, b) in rix and c == best[(a, b)]["exit"] for a, b, c in zip(t["side"], t["strat"], t["exit"])]]
+        chart = {"rules": [[a, b, best[(a, b)]["exit"]] for a, b in rules],
+                 "t": [[rix[(r.side, r.strat)], r.d_in, r.d_out, r.entry, r.exit_px, r.stop, r.ref, r.net, r.R]
+                       for r in mine.sort_values("d_in").itertuples()]}
+        per[fb_key(sym)] = {"sym": sym, "stats": stats, "chart": chart,
                             "trades": [[r.side, r.strat, r.exit, r.d_in, r.d_out, r.entry, r.exit_px, r.stop, r.net, r.R]
                                        for r in recent.itertuples()],
                             "today": [x for x in rd if x["sym"] == sym]}

@@ -337,7 +337,7 @@ def follow(f, ie, stop, mode):
 
 
 COLS = ["side", "sym", "strat", "exit", "d_in", "d_out", "days", "entry", "exit_px", "stop", "gross", "net", "R", "risk",
-        "rolls", "mkt_ok", "rs63"]
+        "rolls", "mkt_ok", "rs63", "ref"]           # ref: the (adjusted) futures close on the entry day, to place the trade on a cash chart
 
 
 def run_symbol(sym, d, nifty, nifty_inv, cost, start=START):
@@ -347,6 +347,7 @@ def run_symbol(sym, d, nifty, nifty_inv, cost, start=START):
     d = d[d["volume"] > 0]
     d = d[~d.index.duplicated(keep="last")]
     rolls = d["roll"].values.astype(bool) if "roll" in d else np.zeros(len(d), bool)
+    closes = d["close"].values
     rows = []
     for side in ("long", "short"):
         ser = d if side == "long" else invert(d)
@@ -385,7 +386,8 @@ def run_symbol(sym, d, nifty, nifty_inv, cost, start=START):
                     net = g - cost * (1 + nroll)
                     rows.append((side, sym, name, mode, str(f["date"][ie]), str(f["date"][j]), j - ie + 1, round(E, 2), round(P, 2),
                                  round(S, 2), round(g * 100, 3), round(net * 100, 3), round(net / risk, 3), round(risk * 100, 2),
-                                 nroll, bool(f["mkt_up"][i]), float(f["rs63"][i]) if np.isfinite(f["rs63"][i]) else None))
+                                 nroll, bool(f["mkt_up"][i]), float(f["rs63"][i]) if np.isfinite(f["rs63"][i]) else None,
+                                 round(float(closes[ie]), 2)))
     return rows
 
 

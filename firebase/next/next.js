@@ -826,7 +826,7 @@ function fromMinutes(days,n,sessions){
 }
 function fromDaily(d,sessions=250){
   if(!d||!(d.c||[]).length) return null;
-  const s=Math.max(0,d.c.length-sessions), k={t:d.t.slice(s).map(x=>day(x)+' '+x.slice(0,4)),o:d.o.slice(s),h:d.h.slice(s),l:d.l.slice(s),c:d.c.slice(s),tick:[],daily:true,session:d.t[d.t.length-1]};
+  const s=Math.max(0,d.c.length-sessions), k={t:d.t.slice(s).map(x=>day(x)+' '+x.slice(0,4)),o:d.o.slice(s),h:d.h.slice(s),l:d.l.slice(s),c:d.c.slice(s),tick:[],daily:true,session:d.t[d.t.length-1],ds:d.t.slice(s)};
   let mo=''; d.t.slice(s).forEach((x,i)=>{ if(x.slice(0,7)!==mo){ mo=x.slice(0,7); k.tick.push([i,MON[+x.slice(5,7)-1]+(x.slice(5,7)==='01'?' '+x.slice(2,4):'')]); } });
   if(k.tick.length>8){ const step=Math.ceil(k.tick.length/8); k.tick=k.tick.filter((_,i)=>i%step===0); }
   k.actions=(d.actions||[]).filter(a=>a.date>=d.t[s]);
@@ -834,12 +834,26 @@ function fromDaily(d,sessions=250){
 }
 const CANDLES={};
 async function candles(sym){ const c=CANDLES[sym]; if(c&&Date.now()-c.at<60000) return c.d; try{ const d=await getJ(`candles/fut/${encodeURIComponent(sym)}`); CANDLES[sym]={d,at:Date.now()}; return d; }catch(e){ return c?.d||null; } }
+/* Swing Lab trades on the Daily chart: k.swing = {chart: /swing/sym/<KEY>.chart, rule: index}. Trade prices come
+   from the futures backtest; each is scaled by (cash close / futures close) on its entry day so it sits on these
+   cash candles (the futures series is adjusted at every monthly roll, so its level drifts from cash over time). */
+const RTGT={rr2_20:2,rr3_40:3};
+const dmy=d=>`${+d.slice(8)} ${MON[+d.slice(5,7)-1]}`;
+function swingBoxes(k){
+  const ch=k.swing.chart, ri=k.swing.rule, rule=ch?.rules?.[ri]; if(!rule) return [];
+  const idx=d=>{ for(let i=0;i<k.ds.length;i++) if(k.ds[i]>=d) return i; return -1; }, long=rule[0]==='long', R=RTGT[rule[2]];
+  return (ch.t||[]).filter(t=>t[0]===ri&&t[1]>=k.ds[0]).map(t=>{ const i=idx(t[1]); if(i<0) return null; const jo=idx(t[2]), j=Math.max(i,jo<0?k.ds.length-1:jo);
+    const f=fin(t[6])&&t[6]>0?k.c[i]/t[6]:1, e=t[3]*f, s=t[5]*f;
+    return {i,j,long,e,x:t[4]*f,s,g:R?e+(e-s)*R:null,net:t[7],R:t[8],won:t[7]>0,din:t[1],dout:t[2]}; }).filter(Boolean);
+}
+function swingPick(ch){ try{ const v=localStorage.getItem('nd-swrule'); if(!v||v==='off') return null; const i=(ch?.rules||[]).findIndex(r=>r.join('|')===v); if(i>=0) return i; }catch(e){} return null; }
 function candleChart(k,r,on){
   /* a narrower drawing on phones keeps the labels readable instead of shrinking a wide one */
   const N=k.c.length, small=innerWidth<700, W=small?460:900, panel=on.includes('rsi'), H=panel?(small?440:470):(small?330:360), mainB=panel?H-140:H-26, L=small?4:8, R=small?54:64, T=14;
   const lines=on.filter(x=>IND[x].kind==='line').map(x=>({x,v:IND[x].calc(k,r)})), band=on.includes('bb')?IND.bb.calc(k):null;
   const lv=on.filter(x=>IND[x].kind==='levels').flatMap(x=>IND[x].calc(k,r).map(([l,v])=>({x,l,v})));
-  const vals=[...k.h,...k.l,...lines.flatMap(s=>s.v.filter(fin)),...(band||[]).filter(Boolean).flat()]; let lo=Math.min(...vals), hi=Math.max(...vals);
+  const sw=k.daily&&k.swing?swingBoxes(k):[];
+  const vals=[...k.h,...k.l,...lines.flatMap(s=>s.v.filter(fin)),...(band||[]).filter(Boolean).flat(),...sw.flatMap(b=>[b.e,b.x,b.s,...(fin(b.g)?[b.g]:[])])]; let lo=Math.min(...vals), hi=Math.max(...vals);
   lv.forEach(o=>{ if(fin(o.v)&&o.v>lo-(hi-lo)*.35&&o.v<hi+(hi-lo)*.35){ lo=Math.min(lo,o.v); hi=Math.max(hi,o.v); } });   // keep far-away levels from squashing the candles
   const pad=(hi-lo)*.04||1; lo-=pad; hi+=pad;
   const slot=(W-L-R)/N, X=i=>L+slot*(i+.5), Y=scale(lo,hi,mainB,T), bw=Math.max(3,Math.min(18,slot*.62)), id='v'+(++VID);
@@ -851,6 +865,11 @@ function candleChart(k,r,on){
   if(band){ const top=band.map((b,i)=>b?P(X(i),Y(b[2])):null).filter(Boolean), bot=band.map((b,i)=>b?P(X(i),Y(b[0])):null).filter(Boolean).reverse();
     if(top.length>1) svg+=`<path d="M${top.join(' L')} L${bot.join(' L')} Z" class="i-bb-fill"/><path d="${path(band.map(b=>b?b[2]:null))}" class="i-line i-bb"/><path d="${path(band.map(b=>b?b[0]:null))}" class="i-line i-bb"/>`+endLbl(band.map(b=>b?b[2]:null),'BB','i-bb-t'); }
   svg+=lv.filter(o=>fin(o.v)&&o.v>=lo&&o.v<=hi).map(o=>`<line x1="${L}" x2="${W-R}" y1="${Y(o.v).toFixed(1)}" y2="${Y(o.v).toFixed(1)}" class="i-line ${IND[o.x].cls}"/><text x="${W-R-6}" y="${(Y(o.v)-4).toFixed(1)}" text-anchor="end" class="v-lbl strong">${esc(o.l)} ${num(o.v,2)}</text>`).join('');
+  svg+=sw.map(b=>{ const x1=X(b.i)-slot/2, x2=X(b.j)+slot/2, c=b.won?'sw-win':'sw-loss', p=Math.max(0,b.i-1), ty=b.long?Y(k.l[p])+12:Y(k.h[p])-12, tx=X(p), u=b.long?1:-1;
+    return `<rect x="${x1.toFixed(1)}" y="${(Math.min(Y(b.e),Y(b.x))-Math.max(0,6-Math.abs(Y(b.e)-Y(b.x)))/2).toFixed(1)}" width="${(x2-x1).toFixed(1)}" height="${Math.max(6,Math.abs(Y(b.e)-Y(b.x))).toFixed(1)}" class="sw-box ${c}"/>`
+      +`<line x1="${x1.toFixed(1)}" x2="${x2.toFixed(1)}" y1="${Y(b.s).toFixed(1)}" y2="${Y(b.s).toFixed(1)}" class="sw-stop"/>`
+      +(fin(b.g)?`<line x1="${x1.toFixed(1)}" x2="${x2.toFixed(1)}" y1="${Y(b.g).toFixed(1)}" y2="${Y(b.g).toFixed(1)}" class="sw-tgt"/>`:'')
+      +`<path d="M${(tx-5).toFixed(1)} ${(ty+5*u).toFixed(1)} L${(tx+5).toFixed(1)} ${(ty+5*u).toFixed(1)} L${tx.toFixed(1)} ${(ty-4*u).toFixed(1)} Z" class="sw-sig"/>`; }).join('');
   for(let i=0;i<N;i++){ const o=k.o[i],c=k.c[i],up=c>=o,x=X(i), y1=Y(Math.max(o,c)), y2=Y(Math.min(o,c));
     svg+=`<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${Y(k.h[i]).toFixed(1)}" y2="${Y(k.l[i]).toFixed(1)}" class="${up?'k-up':'k-dn'}"/><rect x="${(x-bw/2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,y2-y1).toFixed(1)}" rx="1.5" class="${up?'k-upb':'k-dnb'}"/>`; }
   svg+=lines.map(s=>`<path d="${path(s.v)}" class="i-line ${IND[s.x].cls}"/>`+endLbl(s.v,IND[s.x].label.split(' (')[0],IND[s.x].cls+'-t')).join('');
@@ -863,7 +882,7 @@ function candleChart(k,r,on){
     let d='',pen=false; rv.forEach((v,i)=>{ if(!fin(v)){ pen=false; return; } d+=(pen?'L':'M')+P(X(i),RY(v))+' '; pen=true; });
     svg+=d?`<path d="${d}" class="i-line i-rsi"/>`:`<text x="${W/2}" y="${(pT+pB)/2}" text-anchor="middle" class="v-lbl">RSI needs 15 bars; ${N} so far</text>`; }
   svg+=`<line class="v-xh" x1="0" x2="0" y1="${T}" y2="${H-24}"/>`;
-  svg+=k.t.map((t,i)=>{ const extra=lines.map(s=>fin(s.v[i])?` · ${IND[s.x].label.split(' (')[0]} ${num(s.v[i],2)}`:'').join('');
+  svg+=k.t.map((t,i)=>{ const b=sw.find(b=>i>=b.i&&i<=b.j), extra=lines.map(s=>fin(s.v[i])?` · ${IND[s.x].label.split(' (')[0]} ${num(s.v[i],2)}`:'').join('')+(b?` · Swing Lab ${b.long?'long':'short'} ${dmy(b.din)} to ${dmy(b.dout)}: in ${num(b.e,2)}, out ${num(b.x,2)}, stop ${num(b.s,2)}, ${fpc(b.net)} after charges (${rr(b.R)})`:'');
     return `<rect class="v-hit" x="${(X(i)-slot/2).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${H-24-T}" data-x="${X(i).toFixed(1)}" data-tip="${esc(`${t} · O ${num(k.o[i],2)} H ${num(k.h[i],2)} L ${num(k.l[i],2)} C ${num(k.c[i],2)}${extra}`)}"/>`; }).join('');
   return svg+'</svg>';
 }
@@ -945,6 +964,14 @@ async function stockView(sym){
   if(tf==='m5'||tf==='m15'||tf==='h1'){ kc=fromMinutes(await bars1m(sym),{m5:5,m15:15,h1:60}[tf],tf==='m5'?2:5); }
   else if(tf==='d1'){ kc=fromDaily(await dailyCandles(sym)); }
   if(kc) kc.label=TF[tf][1];
+  let swCtl='';
+  if(tf==='d1'&&kc){ const [,swd,smm]=await notesP, ch=swd?.chart, sel=swingPick(ch); if(smm) D.swingExits=smm.exits;
+    if(ch?.rules?.length){ const cnt=ri=>(ch.t||[]).filter(t=>t[0]===ri&&t[1]>=kc.ds[0]).length;
+      const opts=ch.rules.map((r,i)=>[i,r,cnt(i)]).filter(x=>x[2]>0).sort((a,b)=>b[2]-a[2]);
+      if(sel!=null) kc.swing={chart:ch,rule:sel};
+      const bx=sel!=null?swingBoxes(kc):[], w=bx.filter(b=>b.won).length, tot=bx.reduce((a,b)=>a+(b.R||0),0);
+      swCtl=`<div class="swbar"><label>Swing Lab trades <select id="swrule"><option value="off">Off</option>${opts.map(([i,r,n])=>`<option value="${esc(r.join('|'))}" ${sel===i?'selected':''}>${esc(r[1])} · ${r[0]} · ${n} trade${n>1?'s':''}</option>`).join('')}</select></label>
+        ${sel!=null?`<span class="small">${bx.length} trade${bx.length===1?'':'s'} on ${esc(sym)} in this window, ${w} won, ${rr(tot)} in total after charges · exit: ${esc(D.swingExits?.[ch.rules[sel][2]]||ch.rules[sel][2])}</span>`:`<span class="small muted">Pick a rule to see its past trades on this chart.</span>`}</div>`; } }
   const k=kf&&(kf.c||[]).length?kf:kc;                         // Today card falls back to the chart's data
   const head=`${crumbs([['Markets','#markets'],[sec,`#markets/sector/${encodeURIComponent(sec)}`],[sym,'']])}
     <div class="hero slim"><p class="eyebrow">Stock future · ${esc(sec)}${k?.session?` · session ${esc(day(k.session))}`:''}</p>
@@ -958,8 +985,8 @@ async function stockView(sym){
   return head+`<p class="lead">${esc(plain)}</p>
     <div class="card chartcard"><div class="row-head"><h3>${esc({fut:'15-minute candles · future',m5:'5-minute candles',m15:'15-minute candles',h1:'Hourly candles',d1:'Daily candles'}[tf])}</h3><span class="sp"></span>${tfBar}</div>
       <div class="indbar" role="group" aria-label="Indicators">${Object.entries(IND).filter(([key])=>!(tf==='d1'&&['vwap','orb','pdc'].includes(key))).map(([key,o])=>`<button class="ichip" data-ind="${key}" aria-pressed="${on.includes(key)}"><i class="sw ${o.cls}"></i>${esc(o.label)}</button>`).join('')}</div>
-      ${kc&&(kc.c||[]).length?candleChart(kc,r,tf==='d1'?on.filter(x=>!['vwap','orb','pdc'].includes(x)):on):`<div class="empty">No ${esc(TF[tf][0])} candles published for ${esc(sym)} yet.</div>`}
-      <p class="small muted">${esc(TF[tf][1])}. Solid candles closed lower than they opened; hollow candles closed higher. Hover or tap a candle for its prices. Indicators are computed in your browser from these candles.${tf==='d1'&&(kc?.actions||[]).length?` Earlier prices adjusted for a split, bonus or demerger on ${kc.actions.map(a=>`${day(a.date)} ${a.date.slice(0,4)} (×${+(+a.factor).toFixed(4)})`).join(', ')}.`:''}</p></div>
+      ${swCtl}${kc&&(kc.c||[]).length?candleChart(kc,r,tf==='d1'?on.filter(x=>!['vwap','orb','pdc'].includes(x)):on):`<div class="empty">No ${esc(TF[tf][0])} candles published for ${esc(sym)} yet.</div>`}
+      <p class="small muted">${esc(TF[tf][1])}. Solid candles closed lower than they opened; hollow candles closed higher. Hover or tap a candle for its prices. Indicators are computed in your browser from these candles.${tf==='d1'&&(kc?.actions||[]).length?` Earlier prices adjusted for a split, bonus or demerger on ${kc.actions.map(a=>`${day(a.date)} ${a.date.slice(0,4)} (×${+(+a.factor).toFixed(4)})`).join(', ')}.`:''}${kc?.swing?' Swing Lab boxes run from entry to exit (green won, red lost); red dashes are the stop, green dashes the target where the exit has one, and the triangle marks the day the rule fired. Trades come from the futures backtest, placed on these cash candles.':''}</p></div>
     <div class="grid2">
       <article class="card"><h3>Today</h3><div class="kpis">
         <div><span>Open</span><b>${num(k.o[0],2)}</b></div><div><span>High</span><b>${num(dayH,2)}</b></div><div><span>Low</span><b>${num(dayL,2)}</b></div>
@@ -1276,6 +1303,7 @@ function bind(){
   $$('.dvr[data-sector]').forEach(el=>{ const go=()=>{ location.hash='#markets/sector/'+encodeURIComponent(el.dataset.sector); };
     el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } }; });
   $$('[data-swside]').forEach(b=>b.onclick=()=>{ S.swingSide=b.dataset.swside; paint(); });
+  const swr=$('#swrule'); if(swr) swr.onchange=()=>{ try{ localStorage.setItem('nd-swrule',swr.value); }catch(e){} paint(); };
   $$('[data-stock]').forEach(el=>{ const go=()=>{ location.hash='#markets/stock/'+encodeURIComponent(el.dataset.stock); };
     el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); go(); } }; });
   $$('[data-tf]').forEach(b=>b.onclick=()=>{ try{ localStorage.setItem('nd-tf',b.dataset.tf); }catch(e){} const y=scrollY; paint().then(()=>scrollTo(0,y)); });
