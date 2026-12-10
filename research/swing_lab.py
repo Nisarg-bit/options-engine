@@ -86,8 +86,11 @@ def cost_frac(cfg=None, notional=NOTIONAL, slip=SLIP):
 
 
 def _find_costs():
-    """The "costs" block of futures/config/default.json, wherever it sits in the file."""
-    with open(os.path.join(project_paths.ROOT, "futures", "config", "default.json")) as f:
+    """The "costs" block of the futures desk's config, wherever it sits in the file.
+    Repo: futures/config/default.json. Server (one flat folder): futures_config.json (as sf_core finds it)."""
+    paths = [os.path.join(project_paths.ROOT, "futures", "config", "default.json"), os.path.join(project_paths.ROOT, "futures_config.json")]
+    path = next((p for p in paths if os.path.exists(p)), paths[0])
+    with open(path) as f:
         doc = json.load(f)
     stack = [doc]
     while stack:
