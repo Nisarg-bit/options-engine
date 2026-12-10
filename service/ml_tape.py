@@ -398,6 +398,140 @@ class Tape:
         self.tree["meta"]["time"] = (now or datetime.now(IST)).isoformat(timespec="seconds")
 
 
+# ----------------------------------------------------------------------------- replay archive (Phase 2.3)
+# One compact copy of a finished session, for the page's Replay mode (Market Lab's own replay bar):
+#   /replay/stocks/index/<day>   {stocks, kb}
+#   /replay/stocks/<day>         {meta, rows: {KEY: {sym, name, sector, pdh, pdl, x: [prev, open, range]}},
+#                                 idx: {NAME: {expiry, x: [prev, base]}}, path, bars, reads: {KEY: {m: read}}}
+# The browser (ml/mlapi.js) rebuilds the tape as it stood at any 5-minute mark from these: price from the
+# bars, change from x, displacement from x[2], the trail from the path, sweeps from pdh / pdl, and the read
+# that was showing then (recorded here with the same smc.tape_read the live tape uses, only when it changed).
+REPLAY = "/replay/stocks"
+REPLAY_KEEP = 60                      # sessions kept; older ones are pruned
+
+
+def _steady(rd):
+    """A read without its price-relative parts (each zone's dist_pct), which move with every bar. The
+    browser recomputes them from the price at the replayed minute; what is left only changes on an
+    actual structure event, so most stocks record a handful of entries a day instead of one per bar."""
+    out = dict(rd)
+    for k in ("ob", "fvg"):
+        if isinstance(out.get(k), dict):
+            out[k] = {kk: vv for kk, vv in out[k].items() if kk != "dist_pct"}
+    for k in ("order_blocks", "fvgs"):
+        if isinstance(out.get(k), list):
+            out[k] = [{kk: vv for kk, vv in z.items() if kk != "dist_pct"} if isinstance(z, dict) else z for z in out[k]]
+    return out
+
+
+def pack_read(rd):
+    """A tile's steady read as a short list, field names dropped (the archive repeats it per change):
+    [struct [type, dir, time] | 0, ob [dir, lo, hi, time, tested 1/0] | 0, fvg [dir, lo, hi, time, status] | 0].
+    ml/mlapi.js unpacks it back to Market Lab's dict shape."""
+    s, o, f = rd.get("struct"), rd.get("ob"), rd.get("fvg")
+    return [[s.get("type"), s.get("dir"), s.get("time")] if s else 0,
+            [o.get("dir"), o.get("lo"), o.get("hi"), o.get("time"), 1 if o.get("tested") else 0] if o else 0,
+            [f.get("dir"), f.get("lo"), f.get("hi"), f.get("time"), f.get("status")] if f else 0]
+
+
+def read_changes(b5, daily, fields=("struct", "ob", "fvg", "ev")):
+    """{minute: read} at every 5-minute mark where the tile's read changed (0 = no read yet), plus
+    "ev": the day's structure events [minute, +1/-1] once, from the last read.
+
+    Minute m shows the bars before it, so the read at m uses the first m // 5 bars. The event list
+    only grows during the day, so it is stored once and the browser keeps the events before m,
+    instead of repeating the whole list in every entry."""
+    out, last, ev = {}, "unset", []
+    if b5 is None or not len(b5):
+        return out
+    for i in range(1, len(b5) + 1):
+        rd = smc.tape_read(b5.iloc[:i], daily) if i >= 12 else None
+        if rd and rd.get("ev"):
+            ev = rd["ev"]
+        rd = _steady({k: rd[k] for k in (fields or rd) if k in rd and k != "ev"}) if rd else None
+        if rd and fields:                                   # a stock tile: packed (indices keep the full dict)
+            rd = pack_read(rd)
+        if rd != last:
+            out[str(5 * i)] = rd if rd else 0
+            last = rd
+    if ev:
+        out["ev"] = ev
+    return out
+
+
+def archive_day(day):
+    """The replay archive of one finished session (a plain dict, not yet written)."""
+    t = Tape()
+    t.day = day
+    t.stocks, t.expiries = instruments(day)
+    t.levels = daily_levels(day)
+    t.sectors = sector_map()
+    earlier = [d for d in sessions() if d < day]
+    if earlier:
+        t._chart_day(earlier[-1])                  # the previous session's index bars: prev close and daily frame
+    t.index_prev = t._index_prev(day)
+    end = datetime.combine(day, datetime.min.time(), IST).replace(hour=15, minute=30)
+    tree = t.build(day, now=end)
+    eq, ix = t.parts.read(STOCKS, day, "EQ"), t.parts.read(BARS, day, "INDEX")
+    rows, idx, reads = {}, {}, {}
+    for sym, g in (eq.groupby("underlying") if not eq.empty else []):
+        k = key(sym)
+        live_row = tree["rows"].get(k)
+        if not live_row:
+            continue
+        m1, lv = minute_frame(g), t.levels.get(sym) or {}
+        prev = (t.stocks.get(sym) or {}).get("prev_close") or lv.get("pdc")
+        rows[k] = {"sym": sym, "name": live_row.get("name", sym), "sector": live_row.get("sector", "OTHERS"),
+                   "x": [r2(prev), r2(float(m1["open"].iloc[0])), round(float(lv.get("range") or DEFAULT_RANGE), 4)]}
+        if "pdh" in live_row:
+            rows[k]["pdh"], rows[k]["pdl"] = live_row["pdh"], live_row["pdl"]
+        reads[k] = read_changes(bars5(m1), lv.get("daily"))
+    for ts, name in INDICES.items():
+        g = ix[ix["tradingsymbol"] == ts] if not ix.empty else ix
+        if not len(g) or name not in tree["idx"]:
+            continue
+        m1 = minute_frame(g)
+        pc, daily = t.index_prev.get(name, (None, None))
+        idx[name] = {"expiry": tree["idx"][name].get("expiry"), "x": [r2(pc), r2(float(m1["close"].iloc[0]))]}
+        reads[name] = read_changes(bars5(m1), daily, fields=None)
+    return {"meta": {"session": str(day), "built": datetime.now(IST).isoformat(timespec="seconds"), "stocks": len(rows)},
+            "rows": rows, "idx": idx, "path": tree["path"], "bars": tree["bars"], "reads": reads}
+
+
+def archived_days():
+    try:
+        return set((db().reference(f"{REPLAY}/index").get(shallow=True) or {}).keys())
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def publish_archive(arch, keep=REPLAY_KEEP, dry=False):
+    """Write one session's archive and its index entry, then prune sessions beyond `keep`."""
+    day, body = arch["meta"]["session"], clean(arch)
+    kb = round(len(json.dumps(body, separators=(",", ":"), default=str)) / 1024)
+    if dry:
+        return kb, []
+    db().reference(f"{REPLAY}/{day}").set(body)
+    db().reference(f"{REPLAY}/index/{day}").set({"stocks": arch["meta"]["stocks"], "kb": kb})
+    have = sorted(archived_days())
+    old = have[:-keep] if len(have) > keep else []
+    if old:
+        db().reference(REPLAY).update({**{d: None for d in old}, **{f"index/{d}": None for d in old}})
+    return kb, old
+
+
+def run_archive(days, dry=False):
+    for d in days:
+        t0 = time.time()
+        try:
+            arch = archive_day(d)
+            kb, pruned = publish_archive(arch, dry=dry)
+            print(f"replay {d}: {arch['meta']['stocks']} stocks, {kb} KB in {time.time() - t0:.0f}s"
+                  f"{' (dry)' if dry else ''}{f', pruned {pruned}' if pruned else ''}", flush=True)
+        except Exception as e:  # noqa: BLE001 -- one bad day must not stop the rest
+            print(f"replay {d}: {type(e).__name__}: {e}", flush=True)
+
+
 # ----------------------------------------------------------------------------- writing only what moved
 def flatten(tree):
     """Leaves at the depth the page reads them: meta/<f>, rows/<k>/<f>, idx/<k>/<f>, path/<k>/<m>,
@@ -537,6 +671,21 @@ def run_once(day=None, quotes=True, out=None):
 
 
 def main():
+    if "--archive" in sys.argv:
+        # python ml_tape.py --archive              the newest finished session
+        # python ml_tape.py --archive --day D      one session
+        # python ml_tape.py --archive --backfill   every collected session not archived yet (oldest first)
+        a, now = sys.argv, datetime.now(IST)
+        done = [d for d in sessions() if d < now.date() or market_status(now) == "closed" and now.strftime("%H:%M") >= "15:35"]
+        if "--day" in a:
+            days = [date.fromisoformat(a[a.index("--day") + 1])]
+        elif "--backfill" in a:
+            have = archived_days()
+            days = [d for d in done if str(d) not in have][-REPLAY_KEEP:]
+        else:
+            days = done[-1:]
+        run_archive(days, dry="--dry" in a)
+        return 0
     if "--once" in sys.argv:
         a = sys.argv
         day = date.fromisoformat(a[a.index("--day") + 1]) if "--day" in a else None

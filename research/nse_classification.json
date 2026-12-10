@@ -1,0 +1,1310 @@
+{
+"360ONE": {
+"basic": "Stockbroking & Allied",
+"industry": "Capital Markets",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"ABB": {
+"basic": "Heavy Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"ABCAPITAL": {
+"basic": "Investment Company",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"ACUTAAS": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"ADANIENSOL": {
+"basic": "Power Distribution",
+"industry": "Power",
+"macro": "Utilities",
+"sector": "Power"
+},
+"ADANIENT": {
+"basic": "Trading - Minerals",
+"industry": "Metals & Minerals Trading",
+"macro": "Commodities",
+"sector": "Metals & Mining"
+},
+"ADANIGREEN": {
+"basic": "Power Generation",
+"industry": "Power",
+"macro": "Utilities",
+"sector": "Power"
+},
+"ADANIPORTS": {
+"basic": "Port & Port services",
+"industry": "Transport Infrastructure",
+"macro": "Services",
+"sector": "Services"
+},
+"ADANIPOWER": {
+"basic": "Power Generation",
+"industry": "Power",
+"macro": "Utilities",
+"sector": "Power"
+},
+"ALKEM": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"AMBER": {
+"basic": "Household Appliances",
+"industry": "Consumer Durables",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Durables"
+},
+"AMBUJACEM": {
+"basic": "Cement & Cement Products",
+"industry": "Cement & Cement Products",
+"macro": "Commodities",
+"sector": "Construction Materials"
+},
+"ANANDRATHI": {
+"basic": "Financial Products Distributor",
+"industry": "Capital Markets",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"ANGELONE": {
+"basic": "Stockbroking & Allied",
+"industry": "Capital Markets",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"APARINDS": {
+"basic": "Other Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"APLAPOLLO": {
+"basic": "Iron & Steel Products",
+"industry": "Industrial Products",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"APOLLOHOSP": {
+"basic": "Hospital",
+"industry": "Healthcare Services",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"ASHOKLEY": {
+"basic": "Commercial Vehicles",
+"industry": "Agricultural Commercial & Construction Vehicles",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"ASIANPAINT": {
+"basic": "Paints",
+"industry": "Consumer Durables",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Durables"
+},
+"ASTRAL": {
+"basic": "Plastic Products - Industrial",
+"industry": "Industrial Products",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"ATHERENERG": {
+"basic": "2/3 Wheelers",
+"industry": "Automobiles",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"AUBANK": {
+"basic": "Other Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"AUROPHARMA": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"AXISBANK": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"BAJAJ-AUTO": {
+"basic": "2/3 Wheelers",
+"industry": "Automobiles",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"BAJAJFINSV": {
+"basic": "Holding Company",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"BAJFINANCE": {
+"basic": "Non Banking Financial Company (NBFC)",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"BANDHANBNK": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"BANKBARODA": {
+"basic": "Public Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"BANKINDIA": {
+"basic": "Public Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"BDL": {
+"basic": "Aerospace & Defense",
+"industry": "Aerospace & Defense",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"BEL": {
+"basic": "Aerospace & Defense",
+"industry": "Aerospace & Defense",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"BHARATFORG": {
+"basic": "Auto Components & Equipments",
+"industry": "Auto Components",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"BHARTIARTL": {
+"basic": "Telecom - Cellular & Fixed line services",
+"industry": "Telecom - Services",
+"macro": "Telecommunication",
+"sector": "Telecommunication"
+},
+"BHEL": {
+"basic": "Heavy Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"BIOCON": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"BLUESTARCO": {
+"basic": "Household Appliances",
+"industry": "Consumer Durables",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Durables"
+},
+"BOSCHLTD": {
+"basic": "Auto Components & Equipments",
+"industry": "Auto Components",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"BPCL": {
+"basic": "Refineries & Marketing",
+"industry": "Petroleum Products",
+"macro": "Energy",
+"sector": "Oil Gas & Consumable Fuels"
+},
+"BRITANNIA": {
+"basic": "Packaged Foods",
+"industry": "Food Products",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"BSE": {
+"basic": "Exchange and Data Platform",
+"industry": "Capital Markets",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"CAMS": {
+"basic": "Depositories Clearing Houses and Other Intermediaries",
+"industry": "Capital Markets",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"CANBK": {
+"basic": "Public Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"CDSL": {
+"basic": "Depositories Clearing Houses and Other Intermediaries",
+"industry": "Capital Markets",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"CGPOWER": {
+"basic": "Heavy Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"CHOLAFIN": {
+"basic": "Non Banking Financial Company (NBFC)",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"CIPLA": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"COALINDIA": {
+"basic": "Coal",
+"industry": "Consumable Fuels",
+"macro": "Energy",
+"sector": "Oil Gas & Consumable Fuels"
+},
+"COCHINSHIP": {
+"basic": "Ship Building & Allied Services",
+"industry": "Industrial Manufacturing",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"COFORGE": {
+"basic": "Computers - Software & Consulting",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"COLPAL": {
+"basic": "Personal Care",
+"industry": "Personal Products",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"CONCOR": {
+"basic": "Logistics Solution Provider",
+"industry": "Transport Services",
+"macro": "Services",
+"sector": "Services"
+},
+"COROMANDEL": {
+"basic": "Fertilizers",
+"industry": "Fertilizers & Agrochemicals",
+"macro": "Commodities",
+"sector": "Chemicals"
+},
+"CROMPTON": {
+"basic": "Household Appliances",
+"industry": "Consumer Durables",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Durables"
+},
+"CUB": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"CUMMINSIND": {
+"basic": "Compressors Pumps & Diesel Engines",
+"industry": "Industrial Products",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"DABUR": {
+"basic": "Personal Care",
+"industry": "Personal Products",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"DATAPATTNS": {
+"basic": "Aerospace & Defense",
+"industry": "Aerospace & Defense",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"DELHIVERY": {
+"basic": "Logistics Solution Provider",
+"industry": "Transport Services",
+"macro": "Services",
+"sector": "Services"
+},
+"DIVISLAB": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"DIXON": {
+"basic": "Consumer Electronics",
+"industry": "Consumer Durables",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Durables"
+},
+"DLF": {
+"basic": "Residential Commercial Projects",
+"industry": "Realty",
+"macro": "Consumer Discretionary",
+"sector": "Realty"
+},
+"DMART": {
+"basic": "Diversified Retail",
+"industry": "Retailing",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Services"
+},
+"DRREDDY": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"EICHERMOT": {
+"basic": "2/3 Wheelers",
+"industry": "Automobiles",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"ENRIN": {
+"basic": "Heavy Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"ETERNAL": {
+"basic": "E-Retail/ E-Commerce",
+"industry": "Retailing",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Services"
+},
+"FEDERALBNK": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"FORCEMOT": {
+"basic": "Passenger Cars & Utility Vehicles",
+"industry": "Automobiles",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"FORTIS": {
+"basic": "Hospital",
+"industry": "Healthcare Services",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"GAIL": {
+"basic": "Gas Transmission/Marketing",
+"industry": "Gas",
+"macro": "Energy",
+"sector": "Oil Gas & Consumable Fuels"
+},
+"GLENMARK": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"GMRAIRPORT": {
+"basic": "Airport & Airport services",
+"industry": "Transport Infrastructure",
+"macro": "Services",
+"sector": "Services"
+},
+"GODFRYPHLP": {
+"basic": "Cigarettes & Tobacco Products",
+"industry": "Cigarettes & Tobacco Products",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"GODREJCP": {
+"basic": "Personal Care",
+"industry": "Personal Products",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"GODREJPROP": {
+"basic": "Residential Commercial Projects",
+"industry": "Realty",
+"macro": "Consumer Discretionary",
+"sector": "Realty"
+},
+"GRASIM": {
+"basic": "Cement & Cement Products",
+"industry": "Cement & Cement Products",
+"macro": "Commodities",
+"sector": "Construction Materials"
+},
+"GVT&D": {
+"basic": "Heavy Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"HAL": {
+"basic": "Aerospace & Defense",
+"industry": "Aerospace & Defense",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"HAVELLS": {
+"basic": "Consumer Electronics",
+"industry": "Consumer Durables",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Durables"
+},
+"HCLTECH": {
+"basic": "Computers - Software & Consulting",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"HDFCAMC": {
+"basic": "Asset Management Company",
+"industry": "Capital Markets",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"HDFCBANK": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"HDFCLIFE": {
+"basic": "Life Insurance",
+"industry": "Insurance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"HEROMOTOCO": {
+"basic": "2/3 Wheelers",
+"industry": "Automobiles",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"HINDALCO": {
+"basic": "Aluminium",
+"industry": "Non - Ferrous Metals",
+"macro": "Commodities",
+"sector": "Metals & Mining"
+},
+"HINDPETRO": {
+"basic": "Refineries & Marketing",
+"industry": "Petroleum Products",
+"macro": "Energy",
+"sector": "Oil Gas & Consumable Fuels"
+},
+"HINDUNILVR": {
+"basic": "Diversified FMCG",
+"industry": "Diversified FMCG",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"HINDZINC": {
+"basic": "Zinc",
+"industry": "Non - Ferrous Metals",
+"macro": "Commodities",
+"sector": "Metals & Mining"
+},
+"HYUNDAI": {
+"basic": "Passenger Cars & Utility Vehicles",
+"industry": "Automobiles",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"ICICIBANK": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"ICICIGI": {
+"basic": "General Insurance",
+"industry": "Insurance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"ICICILIFE": {
+"basic": "Life Insurance",
+"industry": "Insurance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"IDEA": {
+"basic": "Telecom - Cellular & Fixed line services",
+"industry": "Telecom - Services",
+"macro": "Telecommunication",
+"sector": "Telecommunication"
+},
+"IDFCFIRSTB": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"INDHOTEL": {
+"basic": "Hotels & Resorts",
+"industry": "Leisure Services",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Services"
+},
+"INDIANB": {
+"basic": "Public Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"INDIGO": {
+"basic": "Airline",
+"industry": "Transport Services",
+"macro": "Services",
+"sector": "Services"
+},
+"INDUSINDBK": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"INDUSTOWER": {
+"basic": "Telecom - Infrastructure",
+"industry": "Telecom - Services",
+"macro": "Telecommunication",
+"sector": "Telecommunication"
+},
+"INFY": {
+"basic": "Computers - Software & Consulting",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"INOXWIND": {
+"basic": "Heavy Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"IOC": {
+"basic": "Refineries & Marketing",
+"industry": "Petroleum Products",
+"macro": "Energy",
+"sector": "Oil Gas & Consumable Fuels"
+},
+"IRFC": {
+"basic": "Financial Institution",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"ITC": {
+"basic": "Diversified FMCG",
+"industry": "Diversified FMCG",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"JINDALSTEL": {
+"basic": "Iron & Steel",
+"industry": "Ferrous Metals",
+"macro": "Commodities",
+"sector": "Metals & Mining"
+},
+"JIOFIN": {
+"basic": "Investment Company",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"JSWENERGY": {
+"basic": "Power Generation",
+"industry": "Power",
+"macro": "Utilities",
+"sector": "Power"
+},
+"JSWSTEEL": {
+"basic": "Iron & Steel",
+"industry": "Ferrous Metals",
+"macro": "Commodities",
+"sector": "Metals & Mining"
+},
+"JUBLFOOD": {
+"basic": "Restaurants",
+"industry": "Leisure Services",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Services"
+},
+"KALYANKJIL": {
+"basic": "Gems Jewellery And Watches",
+"industry": "Consumer Durables",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Durables"
+},
+"KARURVYSYA": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"KAYNES": {
+"basic": "Industrial Products",
+"industry": "Industrial Manufacturing",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"KEI": {
+"basic": "Cables - Electricals",
+"industry": "Industrial Products",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"KFINTECH": {
+"basic": "Depositories Clearing Houses and Other Intermediaries",
+"industry": "Capital Markets",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"KOTAKBANK": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"KPITTECH": {
+"basic": "Computers - Software & Consulting",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"LAURUSLABS": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"LICHSGFIN": {
+"basic": "Housing Finance Company",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"LICI": {
+"basic": "Life Insurance",
+"industry": "Insurance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"LODHA": {
+"basic": "Residential Commercial Projects",
+"industry": "Realty",
+"macro": "Consumer Discretionary",
+"sector": "Realty"
+},
+"LT": {
+"basic": "Civil Construction",
+"industry": "Construction",
+"macro": "Industrials",
+"sector": "Construction"
+},
+"LTF": {
+"basic": "Investment Company",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"LTM": {
+"basic": "Computers - Software & Consulting",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"LUPIN": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"M&M": {
+"basic": "Passenger Cars & Utility Vehicles",
+"industry": "Automobiles",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"MAHABANK": {
+"basic": "Public Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"MANAPPURAM": {
+"basic": "Non Banking Financial Company (NBFC)",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"MANKIND": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"MARICO": {
+"basic": "Edible Oil",
+"industry": "Agricultural Food & other Products",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"MARUTI": {
+"basic": "Passenger Cars & Utility Vehicles",
+"industry": "Automobiles",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"MAXHEALTH": {
+"basic": "Hospital",
+"industry": "Healthcare Services",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"MAZDOCK": {
+"basic": "Ship Building & Allied Services",
+"industry": "Industrial Manufacturing",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"MCX": {
+"basic": "Exchange and Data Platform",
+"industry": "Capital Markets",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"MFSL": {
+"basic": "Life Insurance",
+"industry": "Insurance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"MOTHERSON": {
+"basic": "Auto Components & Equipments",
+"industry": "Auto Components",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"MOTILALOFS": {
+"basic": "Stockbroking & Allied",
+"industry": "Capital Markets",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"MPHASIS": {
+"basic": "Computers - Software & Consulting",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"MUTHOOTFIN": {
+"basic": "Non Banking Financial Company (NBFC)",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"NAM-INDIA": {
+"basic": "Asset Management Company",
+"industry": "Capital Markets",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"NATIONALUM": {
+"basic": "Aluminium",
+"industry": "Non - Ferrous Metals",
+"macro": "Commodities",
+"sector": "Metals & Mining"
+},
+"NAUKRI": {
+"basic": "Internet & Catalogue Retail",
+"industry": "Retailing",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Services"
+},
+"NAVINFLUOR": {
+"basic": "Specialty Chemicals",
+"industry": "Chemicals & Petrochemicals",
+"macro": "Commodities",
+"sector": "Chemicals"
+},
+"NBCC": {
+"basic": "Civil Construction",
+"industry": "Construction",
+"macro": "Industrials",
+"sector": "Construction"
+},
+"NESTLEIND": {
+"basic": "Packaged Foods",
+"industry": "Food Products",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"NHPC": {
+"basic": "Power Generation",
+"industry": "Power",
+"macro": "Utilities",
+"sector": "Power"
+},
+"NMDC": {
+"basic": "Industrial Minerals",
+"industry": "Minerals & Mining",
+"macro": "Commodities",
+"sector": "Metals & Mining"
+},
+"NTPC": {
+"basic": "Power Generation",
+"industry": "Power",
+"macro": "Utilities",
+"sector": "Power"
+},
+"NYKAA": {
+"basic": "E-Retail/ E-Commerce",
+"industry": "Retailing",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Services"
+},
+"OBEROIRLTY": {
+"basic": "Residential Commercial Projects",
+"industry": "Realty",
+"macro": "Consumer Discretionary",
+"sector": "Realty"
+},
+"OFSS": {
+"basic": "Software Products",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"OIL": {
+"basic": "Oil Exploration & Production",
+"industry": "Oil",
+"macro": "Energy",
+"sector": "Oil Gas & Consumable Fuels"
+},
+"ONGC": {
+"basic": "Oil Exploration & Production",
+"industry": "Oil",
+"macro": "Energy",
+"sector": "Oil Gas & Consumable Fuels"
+},
+"PAGEIND": {
+"basic": "Garments & Apparels",
+"industry": "Textiles & Apparels",
+"macro": "Consumer Discretionary",
+"sector": "Textiles"
+},
+"PATANJALI": {
+"basic": "Edible Oil",
+"industry": "Agricultural Food & other Products",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"PAYTM": {
+"basic": "Financial Technology (Fintech)",
+"industry": "Financial Technology (Fintech)",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"PERSISTENT": {
+"basic": "Computers - Software & Consulting",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"PETRONET": {
+"basic": "LPG/CNG/PNG/LNG Supplier",
+"industry": "Gas",
+"macro": "Energy",
+"sector": "Oil Gas & Consumable Fuels"
+},
+"PFC": {
+"basic": "Financial Institution",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"PGEL": {
+"basic": "Consumer Electronics",
+"industry": "Consumer Durables",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Durables"
+},
+"PHOENIXLTD": {
+"basic": "Residential Commercial Projects",
+"industry": "Realty",
+"macro": "Consumer Discretionary",
+"sector": "Realty"
+},
+"PIDILITIND": {
+"basic": "Specialty Chemicals",
+"industry": "Chemicals & Petrochemicals",
+"macro": "Commodities",
+"sector": "Chemicals"
+},
+"PIIND": {
+"basic": "Pesticides & Agrochemicals",
+"industry": "Fertilizers & Agrochemicals",
+"macro": "Commodities",
+"sector": "Chemicals"
+},
+"PNB": {
+"basic": "Public Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"PNBHOUSING": {
+"basic": "Housing Finance Company",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"POLICYBZR": {
+"basic": "Financial Technology (Fintech)",
+"industry": "Financial Technology (Fintech)",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"POLYCAB": {
+"basic": "Cables - Electricals",
+"industry": "Industrial Products",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"POWERGRID": {
+"basic": "Power - Transmission",
+"industry": "Power",
+"macro": "Utilities",
+"sector": "Power"
+},
+"POWERINDIA": {
+"basic": "Heavy Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"PREMIERENE": {
+"basic": "Other Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"PRESTIGE": {
+"basic": "Residential Commercial Projects",
+"industry": "Realty",
+"macro": "Consumer Discretionary",
+"sector": "Realty"
+},
+"RADICO": {
+"basic": "Breweries & Distilleries",
+"industry": "Beverages",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"RBLBANK": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"RECLTD": {
+"basic": "Financial Institution",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"RELIANCE": {
+"basic": "Refineries & Marketing",
+"industry": "Petroleum Products",
+"macro": "Energy",
+"sector": "Oil Gas & Consumable Fuels"
+},
+"RVNL": {
+"basic": "Civil Construction",
+"industry": "Construction",
+"macro": "Industrials",
+"sector": "Construction"
+},
+"SAGILITY": {
+"basic": "IT Enabled Services",
+"industry": "IT - Services",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"SAIL": {
+"basic": "Iron & Steel",
+"industry": "Ferrous Metals",
+"macro": "Commodities",
+"sector": "Metals & Mining"
+},
+"SBICARD": {
+"basic": "Non Banking Financial Company (NBFC)",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"SBILIFE": {
+"basic": "Life Insurance",
+"industry": "Insurance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"SBIN": {
+"basic": "Public Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"SHREECEM": {
+"basic": "Cement & Cement Products",
+"industry": "Cement & Cement Products",
+"macro": "Commodities",
+"sector": "Construction Materials"
+},
+"SHRIRAMFIN": {
+"basic": "Non Banking Financial Company (NBFC)",
+"industry": "Finance",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"SIEMENS": {
+"basic": "Heavy Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"SOLARINDS": {
+"basic": "Explosives",
+"industry": "Chemicals & Petrochemicals",
+"macro": "Commodities",
+"sector": "Chemicals"
+},
+"SONACOMS": {
+"basic": "Auto Components & Equipments",
+"industry": "Auto Components",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"SRF": {
+"basic": "Specialty Chemicals",
+"industry": "Chemicals & Petrochemicals",
+"macro": "Commodities",
+"sector": "Chemicals"
+},
+"SUNPHARMA": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"SUPREMEIND": {
+"basic": "Plastic Products - Industrial",
+"industry": "Industrial Products",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"SUZLON": {
+"basic": "Heavy Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"SWIGGY": {
+"basic": "E-Retail/ E-Commerce",
+"industry": "Retailing",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Services"
+},
+"SYRMA": {
+"basic": "Industrial Products",
+"industry": "Industrial Manufacturing",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"TATACONSUM": {
+"basic": "Tea & Coffee",
+"industry": "Agricultural Food & other Products",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"TATAELXSI": {
+"basic": "Computers - Software & Consulting",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"TATAPOWER": {
+"basic": "Integrated Power Utilities",
+"industry": "Power",
+"macro": "Utilities",
+"sector": "Power"
+},
+"TATASTEEL": {
+"basic": "Iron & Steel",
+"industry": "Ferrous Metals",
+"macro": "Commodities",
+"sector": "Metals & Mining"
+},
+"TCS": {
+"basic": "Computers - Software & Consulting",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"TECHM": {
+"basic": "Computers - Software & Consulting",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"TIINDIA": {
+"basic": "Auto Components & Equipments",
+"industry": "Auto Components",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"TITAN": {
+"basic": "Gems Jewellery And Watches",
+"industry": "Consumer Durables",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Durables"
+},
+"TMPV": {
+"basic": "Passenger Cars & Utility Vehicles",
+"industry": "Automobiles",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"TORNTPHARM": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+},
+"TRENT": {
+"basic": "Speciality Retail",
+"industry": "Retailing",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Services"
+},
+"TVSMOTOR": {
+"basic": "2/3 Wheelers",
+"industry": "Automobiles",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"UJJIVANSFB": {
+"basic": "Other Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"ULTRACEMCO": {
+"basic": "Cement & Cement Products",
+"industry": "Cement & Cement Products",
+"macro": "Commodities",
+"sector": "Construction Materials"
+},
+"UNIONBANK": {
+"basic": "Public Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"UNITDSPR": {
+"basic": "Breweries & Distilleries",
+"industry": "Beverages",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"UNOMINDA": {
+"basic": "Auto Components & Equipments",
+"industry": "Auto Components",
+"macro": "Consumer Discretionary",
+"sector": "Automobile and Auto Components"
+},
+"UPL": {
+"basic": "Pesticides & Agrochemicals",
+"industry": "Fertilizers & Agrochemicals",
+"macro": "Commodities",
+"sector": "Chemicals"
+},
+"VBL": {
+"basic": "Other Beverages",
+"industry": "Beverages",
+"macro": "Fast Moving Consumer Goods",
+"sector": "Fast Moving Consumer Goods"
+},
+"VEDL": {
+"basic": "Diversified Metals",
+"industry": "Diversified Metals",
+"macro": "Commodities",
+"sector": "Metals & Mining"
+},
+"VMM": {
+"basic": "Diversified Retail",
+"industry": "Retailing",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Services"
+},
+"VOLTAS": {
+"basic": "Household Appliances",
+"industry": "Consumer Durables",
+"macro": "Consumer Discretionary",
+"sector": "Consumer Durables"
+},
+"WAAREEENER": {
+"basic": "Other Electrical Equipment",
+"industry": "Electrical Equipment",
+"macro": "Industrials",
+"sector": "Capital Goods"
+},
+"WIPRO": {
+"basic": "Computers - Software & Consulting",
+"industry": "IT - Software",
+"macro": "Information Technology",
+"sector": "Information Technology"
+},
+"YESBANK": {
+"basic": "Private Sector Bank",
+"industry": "Banks",
+"macro": "Financial Services",
+"sector": "Financial Services"
+},
+"ZYDUSLIFE": {
+"basic": "Pharmaceuticals",
+"industry": "Pharmaceuticals & Biotechnology",
+"macro": "Healthcare",
+"sector": "Healthcare"
+}
+}

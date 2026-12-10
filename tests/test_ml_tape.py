@@ -158,3 +158,49 @@ def test_an_aged_out_session_is_one_delete_per_stock(root, monkeypatch):
                             T.flatten(t.tree) | T.flatten_charts(t.charts))
     gone = {p for p, v in up.items() if v is None}
     assert gone == {f"bars1m/{k}/{FRI}" for k in ("AAA", "BBB", "M&M", "NIFTY")}
+
+
+# ----------------------------------------------------------------------------- replay archive (Phase 2.3)
+def test_archive_day_has_what_the_browser_needs_to_rebuild_any_minute(root):
+    a = T.archive_day(MON)
+    assert a["meta"]["session"] == str(MON) and a["meta"]["stocks"] == 3
+    r = a["rows"]["M&M"]                                           # & is a legal Firebase key character
+    assert r["sym"] == "M&M" and r["sector"] == "OTHERS" and len(r["x"]) == 3
+    assert r["x"][0] == 101.0                                      # previous close from the instrument master
+    assert a["rows"]["AAA"]["sector"] == "IT" and "pdh" in a["rows"]["AAA"]
+    assert set(a["path"]) >= {"AAA", "BBB", "M&M", "NIFTY"} and set(a["bars"]) >= {"AAA", "NIFTY"}
+    assert len(a["bars"]["AAA"]) == 40                             # 200 minutes = 40 five-minute bars
+    assert "NIFTY" in a["idx"] and len(a["idx"]["NIFTY"]["x"]) == 2
+
+
+def test_reads_are_recorded_only_when_they_change(root):
+    a = T.archive_day(MON)
+    rd = a["reads"]["AAA"]
+    assert rd["5"] == 0                                           # under 12 bars: no read yet
+    marks = sorted(int(m) for m in rd if m != "ev")
+    assert marks == sorted(set(marks)) and all(m % 5 == 0 and 5 <= m <= 200 for m in marks)
+    vals = [rd[str(m)] for m in marks]
+    assert all(not (isinstance(v, dict) and "ev" in v) for v in vals)   # events stored once, not per entry
+    assert all(vals[i] != vals[i + 1] for i in range(len(vals) - 1))   # consecutive entries differ
+
+
+def test_publish_archive_dry_reports_size_and_writes_nothing(root, monkeypatch):
+    monkeypatch.setattr(T, "db", lambda: (_ for _ in ()).throw(AssertionError("no Firebase in a dry run")))
+    kb, pruned = T.publish_archive(T.archive_day(MON), dry=True)
+    assert kb > 0 and pruned == []
+
+
+def test_archived_reads_drop_the_price_relative_distance():
+    rd = {"struct": {"type": "BOS", "dir": "bull", "time": "10:30"},
+          "ob": {"dir": 1, "lo": 99.0, "hi": 100.0, "time": "10:05", "dist_pct": -0.5, "tested": False},
+          "fvg": None, "ev": [[75, 1]]}
+    s = T._steady(rd)
+    assert "dist_pct" not in s["ob"] and s["ob"]["lo"] == 99.0 and s["struct"] == rd["struct"] and s["fvg"] is None
+    assert rd["ob"]["dist_pct"] == -0.5                            # the original is not changed
+
+
+def test_pack_read_keeps_every_field_the_tile_shows():
+    rd = {"struct": {"type": "CHoCH", "dir": "bull", "time": "11:20"},
+          "ob": {"dir": 1, "lo": 99.0, "hi": 100.0, "time": 1796630000, "tested": True}, "fvg": None}
+    assert T.pack_read(rd) == [["CHoCH", "bull", "11:20"], [1, 99.0, 100.0, 1796630000, 1], 0]
+    assert T.pack_read({"struct": None, "ob": None, "fvg": None}) == [0, 0, 0]

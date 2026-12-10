@@ -122,8 +122,8 @@
   const series = o => entries(o).map(([m, v]) => [+m, v]).filter(([, v]) => num(v) != null).sort((a, b) => a[0] - b[0]);
   const barList = o => entries(o).map(([i, v]) => [+i, v]).filter(([, v]) => Array.isArray(v)).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
 
-  function live(withPaths) {
-    const t = TAPE.tree || {}, stocks = [];
+  function live(withPaths, tree) {
+    const t = tree || TAPE.tree || {}, stocks = [];
     for (const [k, r] of entries(t.rows)) {
       const q = r.q || [];
       if ([0, 1, 2, 3].some(i => num(q[i]) == null)) continue;
@@ -161,6 +161,113 @@
     return {ltp: q[0], prev: num(q[1]) != null ? q[0] / (1 + q[1] / 100) : null, time: Math.floor(Date.now() / 1000), live: true};
   }
 
+  // ---------------------------------------------------------------- replay (Phase 2.3)
+  // service/ml_tape.py --archive keeps the last 60 finished sessions at /replay/stocks/<day>. Market Lab's
+  // replay bar asks for one 5-minute mark at a time; the tape as it stood then is rebuilt here from the
+  // archive (downloaded once per session) and answered through live(), exactly like the live view.
+  const ARCH = {};
+  const r2 = x => Math.round(x * 100) / 100;
+  const RFIX = new URLSearchParams(location.search).get("replayfixture");   // local preview: one archive file
+  async function replayDates() {
+    if (RFIX) { const a = await archive("fixture"); return {dates: a && a.meta ? [a.meta.session] : []}; }
+    try {
+      const r = await realFetch(`${await dbUrl()}/replay/stocks/index.json?shallow=true`, {cache: "no-store"});
+      const j = r.ok ? await r.json() : null;
+      return {dates: j ? Object.keys(j).sort().reverse() : []};
+    } catch (e) { return {dates: []}; }
+  }
+  function archive(day) {
+    if (RFIX) return ARCH.fixture || (ARCH.fixture = realFetch(RFIX, {cache: "no-store"}).then(r => r.ok ? r.json() : null).catch(() => null));
+    if (!/^\d{4}-\d\d-\d\d$/.test(day || "")) return Promise.resolve(null);
+    if (!ARCH[day]) ARCH[day] = dbUrl().then(db => realFetch(`${db}/replay/stocks/${day}.json`)).then(r => r.ok ? r.json() : null).catch(() => null);
+    return ARCH[day];
+  }
+  function readAt(changes, m, ltp) {                    // the read that was showing at minute m (0 = none yet)
+    let best = null, bm = -1;
+    for (const [k, v] of entries(changes)) if (k !== "ev" && +k <= m && +k > bm) { bm = +k; best = v; }
+    if (!best) return null;
+    if (Array.isArray(best)) {                          // a stock tile's read, packed by ml_tape.pack_read
+      const [s, o, f] = best;
+      best = {struct: Array.isArray(s) ? {type: s[0], dir: s[1], time: s[2]} : null,
+              ob: Array.isArray(o) ? {dir: o[0], lo: o[1], hi: o[2], time: o[3], tested: !!o[4]} : null,
+              fvg: Array.isArray(f) ? {dir: f[0], lo: f[1], hi: f[2], time: f[3], status: f[4]} : null};
+    }
+    // the archive drops each zone's distance from the price (it moved every bar); put it back for this minute,
+    // the way quant/smc.py and mlsmc.js measure it: from the nearest edge, 0 inside the zone
+    const dist = z => {
+      if (!z || typeof z !== "object" || num(z.lo) == null || num(z.hi) == null || !ltp) return z;
+      const edge = ltp > z.hi ? z.hi : ltp < z.lo ? z.lo : ltp;
+      return {...z, dist_pct: r2((edge / ltp - 1) * 100)};
+    };
+    const out = {...best};
+    // the day's structure events are stored once per stock; show the ones before this minute
+    const ev = entries((changes || {}).ev).map(([, e]) => e).filter(e => Array.isArray(e) && e[0] < m);
+    if (ev.length) out.ev = ev;
+    for (const k of ["ob", "fvg"]) if (out[k]) out[k] = dist(out[k]);
+    for (const k of ["order_blocks", "fvgs"]) if (Array.isArray(out[k])) out[k] = out[k].map(dist);
+    return out;
+  }
+  function pathUpTo(o, m, last) {                        // the 5-minute path before m, plus the price at m
+    const p = {};
+    for (const [mm, v] of series(o)) if (mm < m) p[mm] = v;
+    if (last != null) p[m] = +last.toFixed(3);
+    return p;
+  }
+  function frame(A, m) {
+    const nb = Math.floor(m / 5), rows = {}, idx = {}, path = {}, bars = {};
+    for (const [k, r] of entries(A.rows)) {
+      const b = barList((A.bars || {})[k]).slice(0, nb), [prev, open, rng] = r.x || [];
+      if (!b.length || !open) continue;
+      const ltp = b[b.length - 1][3], fo = (ltp / open - 1) * 100, p = pathUpTo((A.path || {})[k], m, fo);
+      const back = series(p).filter(([mm]) => mm <= m - 15);
+      const row = {sym: r.sym || k, name: r.name || r.sym || k, sector: r.sector || "OTHERS",
+                   q: [r2(ltp), prev ? r2((ltp / prev - 1) * 100) : 0, r2(fo), r2(fo / (rng || 2))],
+                   read: readAt((A.reads || {})[k], m, ltp), trail: back.length ? back[back.length - 1][1] : null};
+      if (num(r.pdh) != null) {
+        const hi = Math.max(...b.map(x => x[1])), lo = Math.min(...b.map(x => x[2]));
+        row.pdh = r.pdh; row.pdl = r.pdl;
+        row.liq = [...(hi > r.pdh ? ["PDH"] : []), ...(lo > 0 && lo < r.pdl ? ["PDL"] : [])];
+      }
+      rows[k] = row; path[k] = p; bars[k] = b;
+    }
+    for (const [name, x] of entries(A.idx)) {
+      const b = barList((A.bars || {})[name]).slice(0, nb), [prev, base] = x.x || [];
+      if (!b.length) continue;
+      const ltp = b[b.length - 1][3], fo = base ? (ltp / base - 1) * 100 : 0;
+      idx[name] = {q: [r2(ltp), prev ? r2((ltp / prev - 1) * 100) : null, r2(fo)], read: readAt((A.reads || {})[name], m, ltp),
+                   expiry: x.expiry || null, delay: 0};
+      path[name] = pathUpTo((A.path || {})[name], m, fo); bars[name] = b;
+    }
+    const t = 555 + m, hm = `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+    return {meta: {time: `${A.meta.session}T${hm}:00+05:30`, market: "closed", session: A.meta.session}, rows, idx, path, bars};
+  }
+  async function replay(day, m) {
+    const A = await archive(day);
+    if (!A || !A.meta) return {stocks: []};
+    return live(true, frame(A, Math.max(5, Math.min(375, Math.round((+m || 5) / 5) * 5))));
+  }
+  TAPE.replayFrame = frame;                             // console / test hook
+
+  // Show Market Lab's replay button once there is something to replay; ?replay=YYYY-MM-DD opens that session.
+  document.addEventListener("DOMContentLoaded", async () => {
+    const d = await replayDates();
+    if (!d.dates.length) return;
+    const btn = document.getElementById("rpbtn");
+    if (btn) btn.style.display = "";
+    const want = new URLSearchParams(location.search).get("replay");
+    if (btn && want) {
+      btn.click();
+      for (let i = 0; i < 40; i++) {                     // wait for the page to fill the session list
+        const sel = document.getElementById("rpdate");
+        if (sel && sel.options.length) {
+          if ([...sel.options].some(o => o.value === want) && sel.value !== want) { sel.value = want; sel.dispatchEvent(new Event("change")); }
+          break;
+        }
+        await new Promise(r => setTimeout(r, 150));
+      }
+    }
+  });
+
   const CHART_TTL = 30000, CHART_AT = {};
   async function minuteBars(sym) {
     const k = key(sym);
@@ -195,7 +302,8 @@
       case "/api/sm/live": return live(q.paths !== "0");
       case "/api/sm/quote": return quote((q.sym || "NIFTY").toUpperCase());
       case "/api/sm/chart": return chart((q.sym || "NIFTY").toUpperCase(), q.tf || "5m");
-      case "/api/sm/replay/dates": return {dates: []};                               // replay: a later phase
+      case "/api/sm/replay/dates": return replayDates();
+      case "/api/sm/replay": return replay(q.date, q.m);
       case "/api/lab/summary": return {list: []};                                     // Swing Lab: a later phase
       case "/api/lab/swing": return {list: [], exits: {}};
       case "/api/lab/trades": return {trades: [], note: "The Swing Lab is not on this site yet."};

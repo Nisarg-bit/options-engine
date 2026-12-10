@@ -10,7 +10,11 @@
 |---|---|---|
 | `quant/smc.py` | `sm/structure.py`, `sm/smc.py`, `sm/feed.py` (`_read`) | One module; only what the read needs; stable sort of swing pivots. Output checked identical to the original on real bars. |
 | `firebase/next/ml/mlsmc.js` | the same, ported to JavaScript | New code following the same algorithms; `tests/test_smc.py` holds it to the Python version. |
-| `firebase/next/ml/smart.html` | `web/smart.html` | Data from `mlapi.js` instead of a local server; header links to Nifty Desk; charts open on 5-minute candles; replay button hidden; note and footer updated; index label width held. |
+| `firebase/next/ml/smart.html` | `web/smart.html` | Data from `mlapi.js` instead of a local server; header links to Nifty Desk; charts open on 5-minute candles; replay button hidden (now shown, driven by `/replay`); note and footer updated; index label width held. |
+| `research/swing_lab.py` | `lab/swing.py`, `lab/features.py` (ema, rma, shift, supertrend) | Run on continuous stock futures, not cash bars; shorts by running each rule on inverted prices; our futures charges; in/out-of-sample report with 90% intervals. Rules, exits and features unchanged. |
+| `research/industries.py` | `lab/industries.py` | Unchanged. |
+| `research/nse_classification.json` | `data/classification.json` | Only NSE's macro/sector/industry/basic-industry labels for the F&O stocks; UJJIVANSFB added by hand. |
+| `research/research_note.py` | `lab/research.py` (`build`) | Company figures from Yahoo instead of NSE filings (NSE refuses our requests); scores, weights, SWOT and summary sentences kept. |
 
 ```
 MIT License

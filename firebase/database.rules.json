@@ -29,6 +29,18 @@
     "daily": {
       ".read": true,
       ".write": false
+    },
+    "replay": {
+      ".read": true,
+      ".write": false
+    },
+    "swing": {
+      ".read": true,
+      ".write": false
+    },
+    "research": {
+      ".read": true,
+      ".write": false
     }
   }
 }

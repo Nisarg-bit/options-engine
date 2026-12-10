@@ -304,3 +304,15 @@ button.chip{cursor:pointer}
 .tfbar{flex-wrap:wrap}
 .cchart .v-grid.sess{stroke-dasharray:2 4;opacity:.9}
 @media (max-width:700px){.chartcard .row-head{flex-wrap:wrap}.tfbar button{padding:6px 8px}}
+/* Phases 3a/3b: research note and Swing Lab */
+.rnote p{margin:6px 0}.rnote h4{margin:14px 0 6px;font-size:14px}
+.rn-score{font-size:14px;color:var(--muted)}.rn-score b{font-size:22px;color:var(--ink)}
+.rn-scores{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.rn-scores li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 34px;gap:8px;align-items:center;font-size:13px}
+.rn-scores b{text-align:right;font-variant-numeric:tabular-nums}
+.rn-bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden}.rn-bar i{display:block;height:100%;background:var(--brand)}
+.rn-swot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.rn-sw{border:1px solid var(--line);border-radius:10px;padding:8px 12px}.rn-sw h4{margin:2px 0 4px}.rn-sw ul{margin:0;padding-left:18px;font-size:13px}
+.rn-sw.s h4,.rn-sw.o h4{color:var(--live)}.rn-sw.w h4,.rn-sw.t h4{color:var(--warn)}
+@media (max-width:700px){.rn-swot{grid-template-columns:1fr}.tbl.keep th,.tbl.keep td{display:table-cell!important}}
+.rn-list{margin:0;padding-left:18px;font-size:13.5px}.rn-list li{margin:6px 0;line-height:1.45}

@@ -867,8 +867,79 @@ function candleChart(k,r,on){
     return `<rect class="v-hit" x="${(X(i)-slot/2).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${H-24-T}" data-x="${X(i).toFixed(1)}" data-tip="${esc(`${t} · O ${num(k.o[i],2)} H ${num(k.h[i],2)} L ${num(k.l[i],2)} C ${num(k.c[i],2)}${extra}`)}"/>`; }).join('');
   return svg+'</svg>';
 }
+/* Phases 3a and 3b: the evening Swing Lab (/swing, rules backtested on continuous stock futures, long and
+   short, after charges) and a research note per stock (/research/<KEY>: Yahoo, Wikipedia, Market Lab's scoring).
+   Both are built by pipeline/lab_nightly.py after the close; a stock page downloads only its own. */
+const LABC={};
+async function labNode(path){ const c=LABC[path]; if(c&&Date.now()-c.at<3600000) return c.d;
+  try{ const d=await getJ(path); LABC[path]={d,at:Date.now()}; return d; }catch(e){ return c?.d||null; } }
+const rr=v=>fin(v)?(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(2)+'R':'—';
+const crn=v=>fin(v)?'₹'+Math.round(v).toLocaleString('en-IN')+' cr':'—';
+function researchCard(n){
+  if(!n) return `<article class="card"><h3>Research note</h3><p class="muted">No research note for this stock yet. Notes are rebuilt every evening.</p></article>`;
+  const sc=Object.entries(n.scores||{}), sw=n.swot||{}, t=n.ttm||{};
+  const bars=sc.map(([k,v])=>`<li><span>${esc(k)} <small class="muted">· weight ${n.weights?.[k]??''}</small></span><span class="rn-bar"><i style="width:${fin(v)?v*10:0}%"></i></span><b>${fin(v)?(+v).toFixed(1):'—'}</b></li>`).join('');
+  const res=(n.results||[]).map(q=>`<tr><td>${esc(q.label)}</td><td class="r">${crn(q.income)}</td><td class="r ${cls(q.profit)}">${crn(q.profit)}</td></tr>`).join('');
+  const peers=(n.peers||[]).map(p=>`<tr data-stock="${esc(p.sym)}" tabindex="0"><td>${esc(p.sym)}</td><td>${esc(p.name)}</td><td class="r">${crn(p.mcap_cr)}</td><td class="r">${fin(p.pe)?(+p.pe).toFixed(1)+'×':'—'}</td></tr>`).join('');
+  const econ=(n.economy||[]).map(e=>`<li><b>${esc(e.name)}</b> <span class="muted">${esc(e.why)}</span>${e.reading&&fin(e.reading.chg3m)?(e.factor==='inr'?` · rupee ${e.reading.chg3m<0?'stronger':'weaker'} by ${Math.abs(e.reading.chg3m).toFixed(1)}% in 3 months`:` · ${fpc(e.reading.chg3m)} in 3 months`):''}${e.push===1?' <span class="pill">helping</span>':e.push===-1?' <span class="pill warn">hurting</span>':e.push===0?' <span class="pill warn">big swing</span>':''}</li>`).join('');
+  const box=(k,c)=>`<div class="rn-sw ${c}"><h4>${k}</h4><ul>${(sw[k]||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
+  return `<article class="card rnote"><div class="row-head"><h3>Research note</h3><span class="sp"></span>${fin(n.total)?`<span class="rn-score"><b>${n.total}</b>/100 · ${esc(n.grade||'')}</span>`:''}</div>
+    <p class="small muted">${esc([n.sector,n.industry,n.basic].filter(Boolean).join(' · '))}</p>
+    ${(n.summary||[]).map(l=>`<p>${esc(l)}</p>`).join('')}
+    ${n.wiki?.text?`<p class="small">${esc(n.wiki.text)} ${n.wiki.url?`<a href="${esc(n.wiki.url)}" target="_blank" rel="noopener">Wikipedia</a>`:''}</p>`:''}
+    <div class="kpis"><div><span>Market value</span><b>${crn(n.mcap_cr)}</b></div><div><span>Price ÷ yearly profit</span><b>${fin(n.pe)?(+n.pe).toFixed(1)+'×':'—'}</b><small>${fin(n.sector_pe)?'industry ~'+(+n.sector_pe).toFixed(0)+'×':''}</small></div>
+      <div><span>Profit on ₹100 of sales</span><b>${fin(t.margin)?'₹'+(+t.margin).toFixed(1):'—'}</b><small>typical ~₹${t.norm??'—'}</small></div>
+      <div><span>Return on equity</span><b>${fin(n.roe)?(+n.roe).toFixed(1)+'%':'—'}</b></div><div><span>Debt ÷ equity</span><b>${n.financial?'n/a':fin(n.de)?(+n.de).toFixed(2):'—'}</b><small>${n.financial?'lenders borrow by design':''}</small></div>
+      <div><span>Profit vs a year ago</span><b class="${cls(t.g_pat)}">${fpc(t.g_pat)}</b><small>latest quarter</small></div></div>
+    <div class="grid2"><div><h4>How the score is made</h4><ul class="rn-scores">${bars}</ul></div>
+      <div><h4>Last four quarters</h4>${res?`<div class="tblw"><table class="tbl keep"><thead><tr><th>Quarter</th><th class="r">Income</th><th class="r">Profit</th></tr></thead><tbody>${res}</tbody></table></div>`:'<p class="muted">Not available.</p>'}</div></div>
+    <div class="rn-swot">${box('Strengths','s')}${box('Weaknesses','w')}${box('Opportunities','o')}${box('Threats','t')}</div>
+    <div class="grid2"><div><h4>The economy around it</h4>${econ?`<ul class="rn-list">${econ}</ul>`:'<p class="muted">No outside drivers listed for this industry.</p>'}
+      ${n.sector_strength&&fin(n.sector_strength.rel)?`<p class="small">Its sector over 3 months: ${fpc(n.sector_strength.sector_3m)} against Nifty ${fpc(n.sector_strength.nifty_3m)}.</p>`:''}</div>
+      <div><h4>Peers among F&amp;O stocks</h4>${peers?`<div class="tblw"><table class="tbl keep"><thead><tr><th>Stock</th><th>Name</th><th class="r">Value</th><th class="r">P/E</th></tr></thead><tbody>${peers}</tbody></table></div>`:'<p class="muted">None in the same industry.</p>'}</div></div>
+    <p class="small muted">Rules only: every sentence comes from a fixed rule on the numbers, nothing is written by hand. Sources: ${esc((n.sources||[]).join('; '))}. Company data fetched ${n.fetched?esc(new Date(n.fetched*1000).toLocaleDateString('en-IN',{day:'numeric',month:'short'})):'—'}. For information only; not a recommendation.</p></article>`;
+}
+function swingCard(s,sym){
+  const today=(s?.today||[]), stats=(s?.stats||[]), trades=(s?.trades||[]);
+  const sig=today.map(x=>`<li><span class="pill ${x.side==='short'?'warn':''}">${x.side==='short'?'Short':'Long'}</span> <b>${esc(x.strat)}</b> · close ${num(x.close,2)}, stop ${num(x.stop,2)} (${(+x.risk_pct).toFixed(1)}% away)
+      <small class="muted">${x.oos?`· across all stocks, out of sample: ${x.oos.n} trades, average ${rr(x.oos.avg_R)}, ${x.oos.win}% won${x.holds_up?'':' · not shown to hold up'}`:'· not enough history to judge'}</small></li>`).join('');
+  const top=stats.filter(r=>r[3]>=8).sort((a,b)=>b[5]-a[5]).slice(0,6).map(r=>`<tr><td>${r[0]==='short'?'Short':'Long'}</td><td>${esc(r[1])}</td><td>${esc(D.swingExits?.[r[2]]||r[2])}</td><td class="r">${r[3]}</td><td class="r">${r[4]}%</td><td class="r ${cls(r[5])}">${rr(r[5])}</td></tr>`).join('');
+  return `<article class="card"><div class="row-head"><h3>Swing Lab</h3><span class="sp"></span><a class="link" href="#markets/swing">All rules →</a></div>
+    ${today.length?`<p>Rules that fired on ${esc(sym)} at the last close:</p><ul class="rn-list">${sig}</ul>`:`<p class="muted">No swing rule fired on ${esc(sym)} at the last close.</p>`}
+    ${top?`<h4>Best rules on ${esc(sym)} itself <small class="muted">· 8+ trades, after charges</small></h4><div class="tblw"><table class="tbl keep"><thead><tr><th>Side</th><th>Rule</th><th>Exit</th><th class="r">Trades</th><th class="r">Won</th><th class="r">Average</th></tr></thead><tbody>${top}</tbody></table></div>
+      <p class="small muted">A handful of trades on one stock is mostly luck; the all-stocks results on the Swing Lab page are the better guide.</p>`:''}
+    ${!s?'<p class="small muted">The Swing Lab is rebuilt every evening.</p>':''}
+    <p class="small muted">Backtest on continuous futures, research only; not linked to the paper agents and not a recommendation.</p></article>`;
+}
+async function swingView(){
+  const [sm,rd]=await Promise.all([labNode('swing/summary'),labNode('swing/radar')]);
+  const head=crumbs([['Markets','#markets'],['Swing Lab','']]);
+  if(!sm) return head+`<div class="empty">The Swing Lab has not been published yet. It is rebuilt every evening after the close.</div>`;
+  D.swingExits=sm.exits;
+  const ok=(sm.rules||[]).filter(r=>r.status==='ok'), held=ok.filter(r=>r.holds_up);
+  const side=S.swingSide||'all', rows=ok.filter(r=>side==='all'||r.side===side).slice(0,40);
+  const ci=c=>c?`${rr(c[0])} to ${rr(c[1])}`:'—';
+  const tr=rows.map(r=>`<tr><td>${r.side==='short'?'Short':'Long'}</td><td>${esc(r.strat)}</td><td>${esc(r.exit_name)}</td>
+    <td class="r">${r.is.n||0}</td><td class="r ${cls(r.is.avg_R)}">${rr(r.is.avg_R)}</td><td class="r">${r.oos.n||0}</td><td class="r ${cls(r.oos.avg_R)}">${rr(r.oos.avg_R)}</td><td class="r">${fin(r.oos.win)?r.oos.win+'%':'—'}</td><td class="r small">${ci(r.oos.ci90)}</td><td>${r.holds_up?'<span class="pill">both halves</span>':''}</td></tr>`).join('');
+  const radar=(rd||[]).slice().sort((a,b)=>a.sym.localeCompare(b.sym)).map(x=>`<tr data-stock="${esc(x.sym)}" tabindex="0"><td>${esc(x.sym)}</td><td>${x.side==='short'?'Short':'Long'}</td><td>${esc(x.strat)}</td><td class="r">${num(x.close,2)}</td><td class="r">${num(x.stop,2)}</td><td class="r">${(+x.risk_pct).toFixed(1)}%</td><td class="r ${cls(x.oos?.avg_R)}">${x.oos?rr(x.oos.avg_R):'—'}</td><td>${x.holds_up?'<span class="pill">held up</span>':''}</td></tr>`).join('');
+  const all=sm.rules||[], L=ok.filter(r=>r.side==='long'), Sh=ok.filter(r=>r.side==='short');
+  const avg=a=>a.length?a.reduce((s,r)=>s+(r.all.avg_R||0),0)/a.length:null;
+  return head+`<div class="hero slim"><p class="eyebrow">Research · built ${sm.built?esc(new Date(sm.built*1000).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})):''}</p><h1>Swing Lab</h1>
+    <p class="muted">Market Lab's ${new Set(all.map(r=>r.strat)).size} swing rules and ${Object.keys(sm.exits||{}).length} ways out, tested on every F&amp;O stock's futures from ${esc(day(sm.first))} ${esc((sm.first||'').slice(0,4))} to ${esc(day(sm.last))} ${esc((sm.last||'').slice(0,4))}, buying and selling short, after ${(+sm.cost_pct).toFixed(3)}% charges and slippage a round trip (plus one more for each monthly roll held through).</p></div>
+    <div class="card"><h3>What the test says</h3>
+      <p>${sm.trades.toLocaleString('en-IN')} trades. On average a rule lost ${rr(avg(L))} per trade buying and ${rr(avg(Sh))} selling short, after charges (1R is the distance to the stop). Only <b>${held.length}</b> of ${ok.length} rule-and-exit pairs made money in both the first ${Math.round(100*0.6)}% of the period and the rest after <b>${esc(day(sm.split))} ${esc((sm.split||'').slice(0,4))}</b>; with this many pairs tested, some will do that by luck.</p>
+      <p class="small muted">The rules are fixed (nothing was tuned on this data). "Out of sample" is the later part of the period, which was not used to rank anything. The 90% range shows how far the true average could plausibly be from the one measured. Pairs with fewer than ${sm.min_trades} trades, or ${sm.min_oos} in the later part, are left out as not enough data.</p></div>
+    <div class="row-head"><h2 class="sec">Rules, best later-period result first</h2><span class="sp"></span><div class="seg" role="group" aria-label="Side">${[['all','Both'],['long','Long'],['short','Short']].map(([k,l])=>`<button data-swside="${k}" aria-pressed="${side===k}">${l}</button>`).join('')}</div></div>
+    <div class="card"><div class="tblw"><table class="tbl keep"><thead><tr><th>Side</th><th>Rule</th><th>Exit</th><th class="r">Trades, first part</th><th class="r">Average</th><th class="r">Trades, later part</th><th class="r">Average</th><th class="r">Won</th><th class="r">90% range</th><th></th></tr></thead><tbody>${tr}</tbody></table></div>
+      <p class="small muted">Top 40 shown.</p></div>
+    <h2 class="sec">Radar: rules that fired at the last close <small class="muted">· ${(rd||[]).length}</small></h2>
+    <div class="card">${radar?`<div class="tblw"><table class="tbl keep"><thead><tr><th>Stock</th><th>Side</th><th>Rule</th><th class="r">Close</th><th class="r">Stop</th><th class="r">Risk</th><th class="r">Rule's later-period average</th><th></th></tr></thead><tbody>${radar}</tbody></table></div>`:'<p class="muted">Nothing fired.</p>'}
+      <p class="small muted">Tap a stock for its chart, research note and its own Swing Lab history. Futures prices, adjusted at each monthly roll.</p></div>
+    <p class="small muted">Rules, exits and indicators from Market Lab (MIT). Research only: not linked to the paper agents and not a recommendation.</p>`;
+}
 async function stockView(sym){
   const p=D.pulse, r=(p?.stock_oi?.rows||[]).find(x=>x.symbol===sym), sec=r?.sector||'Others', on=indOn(), tf=tfGet();
+  const notesP=Promise.all([labNode(`research/${encodeURIComponent(fbk(sym))}`),labNode(`swing/sym/${encodeURIComponent(fbk(sym))}`),D.swingExits?null:labNode('swing/summary')]);
   const kf=await candles(sym);                                  // the future's 15-minute day: always, for the Today card
   let kc=kf;
   if(tf==='m5'||tf==='m15'||tf==='h1'){ kc=fromMinutes(await bars1m(sym),{m5:5,m15:15,h1:60}[tf],tf==='m5'?2:5); }
@@ -879,7 +950,7 @@ async function stockView(sym){
     <div class="hero slim"><p class="eyebrow">Stock future · ${esc(sec)}${k?.session?` · session ${esc(day(k.session))}`:''}</p>
     <h1>${esc(sym)} ${r?`<span class="num">${num(r.last,2)}</span> <span class="pill ${r.price_chg_pct>=0?'':'warn'}">${fpc(r.price_chg_pct)}</span>`:''}</h1></div>`;
   const tfBar=`<div class="seg tfbar" role="group" aria-label="Timeframe">${Object.entries(TF).map(([key,[l]])=>`<button data-tf="${key}" aria-pressed="${tf===key}">${l}</button>`).join('')}</div>`;
-  if(!k||!(k.c||[]).length) return head+`<div class="card chartcard">${tfBar}<div class="empty">No candles are published for ${esc(sym)} yet${tf!=='fut'?' in this timeframe':''}.</div></div>`;
+  if(!k||!(k.c||[]).length){ const [note,sw]=await notesP; return head+`<div class="card chartcard">${tfBar}<div class="empty">No candles are published for ${esc(sym)} yet${tf!=='fut'?' in this timeframe':''}.</div></div><h2 class="sec">Research</h2>${researchCard(note)}${swingCard(sw,sym)}`; }
   const n=k.c.length, last=k.c[n-1], vw=(k.vwap||[]).filter(fin).slice(-1)[0], dayH=Math.max(...k.h), dayL=Math.min(...k.l), pdc=r&&fin(r.price_chg_pct)?r.last/(1+r.price_chg_pct/100):null;
   const vsV=fin(vw)?(last-vw)/vw*100:null;
   const plain=`${sym} is ${r?(r.price_chg_pct>=0?'up ':'down ')+Math.abs(r.price_chg_pct).toFixed(2)+'% today':'trading'}${fin(vsV)?`, ${vsV>=0?'above':'below'} its VWAP by ${Math.abs(vsV).toFixed(2)}%`:''}${r?.read?`, with ${READW[r.read]||r.read}`:''}.`;
@@ -898,19 +969,21 @@ async function stockView(sym){
         <div><span>Open interest</span><b>${num(r?.oi)}</b></div><div><span>OI change today</span><b>${fpc(r?.oi_chg_pct)}</b></div>
         <div><span>Reading</span><b>${esc(READW[r?.read]||'—')}</b></div></div>
         ${pos52?`${pos52}<div class="ends"><span>${num(r.lo52,2)}</span><span>52-week range · ${fin(r.from_high_pct)?Math.abs(r.from_high_pct).toFixed(1)+'% below the high':''}</span><span>${num(r.hi52,2)}</span></div>`:''}</article></div>
+    ${await (async()=>{ const [note,sw,sm]=await notesP; if(sm) D.swingExits=sm.exits; return `<h2 class="sec">Research</h2>${researchCard(note)}${swingCard(sw,sym)}`; })()}
     <p class="small muted">Nearest-month future, 15-minute candles from the latest session. For information only; not a recommendation.</p>`;
 }
 async function markets(){
   const sub=location.hash.slice(1).split('/');
   if(sub[1]==='sector'&&sub[2]) return sectorView(decodeURIComponent(sub[2]));
   if(sub[1]==='stock'&&sub[2]) return await stockView(decodeURIComponent(sub[2]));
+  if(sub[1]==='swing') return await swingView();
   const p=D.pulse; if(!p) return `<div class="empty">Market data is not published yet.</div>`;
   const rows=(p.stock_oi?.rows||[]).filter(r=>fin(r.price_chg_pct)); const s=p.sectors;
   const J=[['m-mood','Mood'],['m-heat','Sectors'],['m-gex','Index positioning'],['m-pos','Positions'],['m-52','52-week'],['m-move','Gainers & losers'],['m-flow','Money flow'],['m-ob','Order blocks']];
   const gexHtml=await positioning();
   return `<div class="hero slim"><p class="eyebrow">Markets · session ${esc(day(p.session))}${p.generated?' · updated '+esc(hhmm(p.generated))+' IST':''}</p><h1>How the market is doing</h1>
     <p class="muted">The whole market at a glance, from the F&amp;O stocks and NSE's published numbers. Hover over or tap any chart for details.</p>
-    <div class="actions"><a class="btn primary" href="ml/smart.html">Smart Money: every F&amp;O stock, live →</a></div>
+    <div class="actions"><a class="btn primary" href="ml/smart.html">Smart Money: every F&amp;O stock, live →</a><a class="btn" href="#markets/swing">Swing Lab: rules tested on futures →</a></div>
     <nav class="choices" aria-label="Sections">${J.map(([id,l])=>`<a class="chip" href="#markets" data-jump="${id}">${l}</a>`).join('')}</nav></div>
     <h2 class="sec" id="m-mood">1 · Mood</h2>${glance(p)}
     <h2 class="sec" id="m-heat">2 · Sectors today</h2>${sectorBars(s)}
@@ -947,7 +1020,8 @@ async function replayView(){
   const tl=(d.timeline||[]).filter(t=>t.agent&&t.at).map(t=>({agent:t.agent, at:t.at, text:callSentence(t)}));
   S.replay={d,order,tl,i:0,timer:null};
   return `<div class="hero slim"><p class="eyebrow">Replay of recorded events · ${esc(NAME[d.market]||d.market)} · ${esc(when(d.started))}</p>
-     <h1>Watch how the agents decided</h1><p class="muted">Every step below happened and was recorded. Nothing is simulated.</p></div>
+     <h1>Watch how the agents decided</h1><p class="muted">Every step below happened and was recorded. Nothing is simulated.</p>
+     <div class="actions"><a class="btn" href="ml/smart.html?replay=latest">▶ Market tape replay: every F&amp;O stock, any of the last 60 days →</a></div></div>
     ${list}
     <div class="replay card"><div class="steps" id="steps">${order.map((a,i)=>`<div class="step" data-a="${esc(a)}"><span class="n">${i+1}</span><b>${esc((w?.agents||[]).find(x=>x.id===a)?.name||a)}</b><small>${esc(AGENT_PLAIN[a]||'')}</small><em></em></div>`).join('')}</div>
       <div class="narr" id="narr" aria-live="polite">Press play to watch ${tl.length} recorded steps.</div>
@@ -1201,6 +1275,7 @@ function bind(){
   $$('[data-jump]').forEach(a=>a.onclick=e=>{ e.preventDefault(); const t=document.getElementById(a.dataset.jump); if(t) t.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}); });
   $$('.dvr[data-sector]').forEach(el=>{ const go=()=>{ location.hash='#markets/sector/'+encodeURIComponent(el.dataset.sector); };
     el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } }; });
+  $$('[data-swside]').forEach(b=>b.onclick=()=>{ S.swingSide=b.dataset.swside; paint(); });
   $$('[data-stock]').forEach(el=>{ const go=()=>{ location.hash='#markets/stock/'+encodeURIComponent(el.dataset.stock); };
     el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); go(); } }; });
   $$('[data-tf]').forEach(b=>b.onclick=()=>{ try{ localStorage.setItem('nd-tf',b.dataset.tf); }catch(e){} const y=scrollY; paint().then(()=>scrollTo(0,y)); });
