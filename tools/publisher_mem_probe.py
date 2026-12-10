@@ -52,6 +52,51 @@ def cache_report(api):
     print("   api._cache:", len(big), "entries · biggest", [(k, round(m, 1)) for m, k in big[:5]])
 
 
+def deep_mb(obj, seen=None, depth=0):
+    """Rough deep size in MB: DataFrames and arrays by their buffers, containers walked."""
+    import numpy as np
+    seen = seen if seen is not None else set()
+    if id(obj) in seen or depth > 6:
+        return 0.0
+    seen.add(id(obj))
+    try:
+        import pandas as pd
+        if isinstance(obj, (pd.DataFrame, pd.Series, pd.Index)):
+            m = obj.memory_usage(deep=True)
+            return float(m.sum() if hasattr(m, "sum") else m) / 1e6
+    except Exception:  # noqa: BLE001
+        pass
+    if isinstance(obj, np.ndarray):
+        return obj.nbytes / 1e6
+    if isinstance(obj, dict):
+        return sys.getsizeof(obj) / 1e6 + sum(deep_mb(k, seen, depth + 1) + deep_mb(v, seen, depth + 1)
+                                              for k, v in list(obj.items()))
+    if isinstance(obj, (list, tuple, set, frozenset)):
+        return sys.getsizeof(obj) / 1e6 + sum(deep_mb(x, seen, depth + 1) for x in list(obj))
+    return sys.getsizeof(obj) / 1e6
+
+
+def module_caches(top=15):
+    """Every module-level dict / list / DataFrame in the project's modules, biggest first."""
+    import types
+    rows = []
+    for name, mod in list(sys.modules.items()):
+        f = getattr(mod, "__file__", "") or ""
+        if not f.startswith("/home/ubuntu/") or "/.venv/" in f:
+            continue
+        for attr, val in list(vars(mod).items()):
+            if isinstance(val, (types.ModuleType, types.FunctionType, type)):
+                continue
+            if isinstance(val, (dict, list, tuple, set)) or type(val).__name__ in ("DataFrame", "Series"):
+                mb = deep_mb(val)
+                if mb > 1:
+                    rows.append((mb, f"{name}.{attr}", len(val) if hasattr(val, "__len__") else ""))
+    rows.sort(reverse=True)
+    print("--- module-level caches over 1 MB")
+    for mb, where, n in rows[:top]:
+        print(f"   {mb:8.1f} MB  {where}  ({n} entries)")
+
+
 def main():
     import api
     import publisher
@@ -71,6 +116,7 @@ def main():
         last = now
     print("--- after all nodes")
     cache_report(api)
+    module_caches()
     try:
         import agentdesk_api
         t0 = time.time()

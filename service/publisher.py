@@ -875,6 +875,7 @@ def release_memory(every=60):
     try:
         prune_cache(api._cache)
         api.drop_old_parts()          # a replayed / archived session is not needed between passes
+        series_api.drop_minute_cache()  # ~370 MB on a full day; rebuilt every pass in market hours anyway
         import gc
         gc.collect()
         libc = _libc()

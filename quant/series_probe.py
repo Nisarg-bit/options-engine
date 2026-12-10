@@ -45,6 +45,54 @@ def sessions():
     return out
 
 
+class Quote:
+    """One leg's minute: mid, volume, pv, oi. Reads like the dict it replaced (q["mid"],
+    q.get("oi"), "pv" in q, KeyError for anything else) at about a fifth of the memory.
+
+    Why (10 Dec 2026): by_minute builds one of these per leg per minute, ~200,000 per index and
+    expiry, and series_api caches six of them. As dicts that was 369 MB of the publisher's ~1 GB;
+    with __slots__ there is no per-object dict at all."""
+    __slots__ = ("mid", "volume", "pv", "oi")
+    KEYS = ("mid", "volume", "pv", "oi")
+
+    def __init__(self, mid, volume, pv, oi):
+        self.mid, self.volume, self.pv, self.oi = mid, volume, pv, oi
+
+    def __getitem__(self, k):
+        if k in Quote.KEYS:
+            return getattr(self, k)
+        raise KeyError(k)
+
+    def get(self, k, default=None):
+        return getattr(self, k) if k in Quote.KEYS else default
+
+    def __contains__(self, k):
+        return k in Quote.KEYS
+
+    def __iter__(self):
+        return iter(Quote.KEYS)
+
+    def __len__(self):
+        return 4
+
+    def keys(self):
+        return Quote.KEYS
+
+    def items(self):
+        return [(k, getattr(self, k)) for k in Quote.KEYS]
+
+    def to_dict(self):
+        return dict(self.items())
+
+    def __eq__(self, other):
+        if isinstance(other, (Quote, dict)):
+            return dict(self.items()) == dict(other.items())
+        return NotImplemented
+
+    def __repr__(self):
+        return f"Quote({self.to_dict()})"
+
+
 def by_minute(day, underlying, expiry):
     """Collected parquet -> {ts: {strike: {"CE": {...}, "PE": {...}}}}.
 
@@ -89,11 +137,8 @@ def by_minute(day, underlying, expiry):
     out = {}
     for r in df.itertuples():
         out.setdefault(r.hm, {}).setdefault(float(r.strike), {})[
-            str(r.opt_type)] = {
-                "mid": float(r.mid),
-                "volume": float(r.volume or 0),
-                "pv": float(r.pv or 0),
-                "oi": float(r.oi or 0)}
+            str(r.opt_type)] = Quote(float(r.mid), float(r.volume or 0),
+                                     float(r.pv or 0), float(r.oi or 0))
     return out, None
 
 
