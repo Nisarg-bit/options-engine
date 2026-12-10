@@ -295,6 +295,25 @@
             read: bars.length >= 30 ? window.MLSMC.read(bars, tf === "1m" || tf === "5m" ? 2 : 3) : null};
   }
 
+  /* Phase 3b: the research note under the chart, from /research/<KEY> (built each evening by lab_nightly.py
+     with Market Lab's rules on Yahoo Finance and Wikipedia data). Same shape as Market Lab's /api/research,
+     except debt sits at the top level and there is no NSE delivery figure. Cached for an hour. */
+  const NOTES = {};
+  async function research(sym) {
+    if (!sym) return {error: "no stock"};
+    const c = NOTES[sym];
+    if (c && Date.now() - c.at < 3600000) return c.d;
+    const fx = new URLSearchParams(location.search).get("researchfixture");   // local preview: {research: {KEY: note}}
+    let n;
+    if (fx) n = ((await (await realFetch("../" + fx.replace(/[^\w.-]/g, ""))).json()).research || {})[key(sym)] || null;
+    else { const r = await realFetch(`${await dbUrl()}/research/${encodeURIComponent(key(sym))}.json`); n = r.ok ? await r.json() : null; }
+    if (!n) return {error: `No research note for ${sym} yet.`};
+    const d = {...n, balance: {de: n.de ?? null, as_of: null}, peers: n.peers || [], economy: n.economy || [],
+               results: n.results || [], summary: n.summary || [], sources: n.sources || [], scores: n.scores || {}, weights: n.weights || {}};
+    NOTES[sym] = {d, at: Date.now()};
+    return d;
+  }
+
   async function answer(url) {
     const u = new URL(url, location.href), q = Object.fromEntries(u.searchParams), p = u.pathname;
     await ready();
@@ -307,7 +326,7 @@
       case "/api/lab/summary": return {list: []};                                     // Swing Lab: a later phase
       case "/api/lab/swing": return {list: [], exits: {}};
       case "/api/lab/trades": return {trades: [], note: "The Swing Lab is not on this site yet."};
-      case "/api/research": return {error: "Research notes are not on this site yet."};
+      case "/api/research": return research((q.sym || "").toUpperCase());
       default: return {error: "not available on this site"};
     }
   }
