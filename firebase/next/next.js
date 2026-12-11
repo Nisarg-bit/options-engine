@@ -954,6 +954,7 @@ async function swingView(){
     <h2 class="sec">Radar: rules that fired at the last close <small class="muted">· ${(rd||[]).length}</small></h2>
     <div class="card">${radar?`<div class="tblw"><table class="tbl keep"><thead><tr><th>Stock</th><th>Side</th><th>Rule</th><th class="r">Close</th><th class="r">Stop</th><th class="r">Risk</th><th class="r">Rule's later-period average</th><th></th></tr></thead><tbody>${radar}</tbody></table></div>`:'<p class="muted">Nothing fired.</p>'}
       <p class="small muted">Tap a stock for its chart, research note and its own Swing Lab history. Futures prices, adjusted at each monthly roll.</p></div>
+    <p class="small"><a href="#markets/backtest">Test a rule of your own on any stock →</a></p>
     <p class="small muted">Rules, exits and indicators from Market Lab (MIT). Research only: not linked to the paper agents and not a recommendation.</p>`;
 }
 async function stockView(sym){
@@ -1004,13 +1005,14 @@ async function markets(){
   if(sub[1]==='sector'&&sub[2]) return sectorView(decodeURIComponent(sub[2]));
   if(sub[1]==='stock'&&sub[2]) return await stockView(decodeURIComponent(sub[2]));
   if(sub[1]==='swing') return await swingView();
+  if(sub[1]==='backtest') return window.btView?await window.btView():`<div class="empty">The backtest page did not load. Reload the page.</div>`;
   const p=D.pulse; if(!p) return `<div class="empty">Market data is not published yet.</div>`;
   const rows=(p.stock_oi?.rows||[]).filter(r=>fin(r.price_chg_pct)); const s=p.sectors;
   const J=[['m-mood','Mood'],['m-heat','Sectors'],['m-gex','Index positioning'],['m-pos','Positions'],['m-52','52-week'],['m-move','Gainers & losers'],['m-flow','Money flow'],['m-ob','Order blocks']];
   const gexHtml=await positioning();
   return `<div class="hero slim"><p class="eyebrow">Markets · session ${esc(day(p.session))}${p.generated?' · updated '+esc(hhmm(p.generated))+' IST':''}</p><h1>How the market is doing</h1>
     <p class="muted">The whole market at a glance, from the F&amp;O stocks and NSE's published numbers. Hover over or tap any chart for details.</p>
-    <div class="actions"><a class="btn primary" href="ml/smart.html">Smart Money: every F&amp;O stock, live →</a><a class="btn" href="#markets/swing">Swing Lab: rules tested on futures →</a></div>
+    <div class="actions"><a class="btn primary" href="ml/smart.html">Smart Money: every F&amp;O stock, live →</a><a class="btn" href="#markets/swing">Swing Lab: rules tested on futures →</a><a class="btn" href="#markets/backtest">Backtest your own rule →</a></div>
     <nav class="choices" aria-label="Sections">${J.map(([id,l])=>`<a class="chip" href="#markets" data-jump="${id}">${l}</a>`).join('')}</nav></div>
     <h2 class="sec" id="m-mood">1 · Mood</h2>${glance(p)}
     <h2 class="sec" id="m-heat">2 · Sectors today</h2>${sectorBars(s)}
@@ -1302,6 +1304,7 @@ function bind(){
   $$('[data-jump]').forEach(a=>a.onclick=e=>{ e.preventDefault(); const t=document.getElementById(a.dataset.jump); if(t) t.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}); });
   $$('.dvr[data-sector]').forEach(el=>{ const go=()=>{ location.hash='#markets/sector/'+encodeURIComponent(el.dataset.sector); };
     el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } }; });
+  if(window.btBind) window.btBind();
   $$('[data-swside]').forEach(b=>b.onclick=()=>{ S.swingSide=b.dataset.swside; paint(); });
   const swr=$('#swrule'); if(swr) swr.onchange=()=>{ try{ localStorage.setItem('nd-swrule',swr.value); }catch(e){} paint(); };
   $$('[data-stock]').forEach(el=>{ const go=()=>{ location.hash='#markets/stock/'+encodeURIComponent(el.dataset.stock); };
@@ -1336,8 +1339,10 @@ function bind(){
 function resetReplay(){ const R=S.replay; if(!R) return; stopReplay(); R.i=0; $$('.step').forEach(x=>{x.classList.remove('done','now'); const em=$('em',x); if(em) em.textContent='';}); $('#narr').textContent=`Press play to watch ${R.tl.length} recorded steps.`; }
 
 /* ---------------------------------------------------------------- start */
-async function tick(){ await load(); if(!['replay','desk','labframe'].includes(S.tab)) await paint(); else paintStatus(); }
+async function tick(){ await load(); if(!['replay','desk','labframe'].includes(S.tab)&&!location.hash.startsWith('#markets/backtest')) await paint(); else paintStatus(); }   // the backtest form is not repainted under the visitor's fingers
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) tick(); });
 (async()=>{ await load(); route(); setInterval(()=>{ if(!document.hidden) tick(); },30000); setInterval(paintStatus,15000); })();
 window.NDNEXT={S,get D(){return D;}};
+/* shared with bt.js (the Backtest page), which is loaded as its own file */
+window.NDH={$,$$,esc,fin,num,day,MON,cls,crumbs,dailyCandles,bars1m,paint,get D(){return D;}};
 })();
