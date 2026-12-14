@@ -22,6 +22,8 @@ One promise: **an options co-pilot that shows why it took or skipped every trade
 | **Sectors vs NIFTY** (Markets) | Today / week / month switch, from the daily history. |
 | **Research note** (bottom of every stock page) | `/research/<KEY>`: what the company does, last four quarters, valuation against F&O peers, a score out of 100 with its seven parts, a SWOT and the economy drivers. Market Lab's rules on Yahoo Finance and Wikipedia data (NSE refuses our requests). |
 | **Swing Lab** (Markets → "Swing Lab", `#markets/swing`; a card on every stock page) | `/swing/summary`, `/swing/radar`, `/swing/sym/<KEY>`: Market Lab's 23 swing rules and 7 exits backtested on every F&O stock's continuous futures, long and short, after charges, split into an earlier and a later part with 90% ranges; plus the rules that fired at the last close. Research only. |
+| **Strategies** (Markets → "Strategies", `#markets/strategies`, `strat.js`) | `/strategies/summary` (40 option rules scored each evening on recorded quotes, `pipeline/strategies_nightly.py`) and `/strategies/daily` (the daily stock rules, from `lab_nightly.py`). Rules in words, running total, last five sessions, and which one places the intraday paper trade. |
+| **Backtest** (Markets → "Backtest your own rule", `#markets/backtest`, `bt.js`) | A rule builder that runs in the browser on `/daily` and `/ml/bars1m`. |
 
 ## Charts
 

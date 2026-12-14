@@ -41,6 +41,10 @@
     "research": {
       ".read": true,
       ".write": false
+    },
+    "strategies": {
+      ".read": true,
+      ".write": false
     }
   }
 }

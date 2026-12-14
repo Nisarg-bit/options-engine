@@ -382,6 +382,14 @@ async function indexCard(und){
     ${pnl}${body}${why?`<details class="why" open><summary>Why</summary><ul>${why}</ul></details>`:''}
     ${sum?`<button class="link" data-replay="${esc(sum.run_id)}" data-wf="oa-${und}">See how the agents decided →</button>`:''}</article>`;
 }
+/* The intraday paper trade: one rule on NIFTY since 15 December (tracking/opening_range.py). */
+function ruleCard(){
+  const r=D.book?.intraday_rule, b=D.book?.books?.intraday; if(!r) return '';
+  const t=[...(b?.open||[]),...(b?.recent||[])].find(x=>x.rule===r.key&&String(x.date)===todayIso()), o=t&&t.status==='open', p=t?(o?t.mark?.pnl_rs:t.pnl_rs):null, l=t?.legs?.[0];
+  return `<article class="card"><header><h3>NIFTY day trade</h3><span class="pill ${t?'live':''}">${t?(o?'Open':'Closed'):r.state==='no_trade'?'No trade':'Waiting'}</span><span class="sp"></span><small class="muted">${esc(r.label)}</small></header>
+    ${t?`<p>Bought ${t.lots} lot${t.lots>1?'s':''} of the ${num(l.strike)} ${l.kind==='CE'?'call':'put'} at ${num(l.entry,2)}, ${esc(when(t.opened))}. Signal: ${esc(t.why)}.</p><div class="kpis"><div><span>${o?'Right now, paper':'Result after costs'}</span><b class="${cls(p)}">${srs(p)}</b></div><div><span>Stop</span><b>${srs(t.stop_rs)}</b></div><div><span>Leaves by</span><b>15:00</b></div></div>`:`<p>${esc(r.text)}</p>`}
+    <a class="link" href="#markets/strategies">See all the strategies →</a></article>`;
+}
 function stockCard(){
   const w=wf('sf-intraday'); const rs_=(w?.runs||[]).filter(r=>String(r.started).startsWith(todayIso()));
   const r0=(w?.runs||[])[0]; const trades=rs_.filter(r=>r.has_trade);
@@ -428,7 +436,7 @@ async function today(){
     <p class="muted">${v?esc(volSentence(v.vol||{},D.ticker?.vix)):''} One trade per index per day, at most 1% of a ₹20 lakh paper account at risk.</p>
     <div class="actions"><a class="btn primary" href="#replay">▶ Replay a real day</a><a class="btn" href="#learn">How it works</a></div></div>
     ${specialDay()}${pulseStrip()}
-    <h2 class="sec">Today's calls</h2><div class="grid3">${cards.join('')}</div>${week}
+    <h2 class="sec">Today's calls</h2>${ruleCard()}<div class="grid3">${cards.join('')}</div>${week}
     <div class="grid3 wide">${stockCard()}${alertsFeed()}${recordMini()}</div>`;
 }
 
@@ -1005,6 +1013,7 @@ async function markets(){
   if(sub[1]==='sector'&&sub[2]) return sectorView(decodeURIComponent(sub[2]));
   if(sub[1]==='stock'&&sub[2]) return await stockView(decodeURIComponent(sub[2]));
   if(sub[1]==='swing') return await swingView();
+  if(sub[1]==='strategies') return window.stratView?await window.stratView():`<div class="empty">The strategies page did not load. Reload the page.</div>`;
   if(sub[1]==='backtest') return window.btView?await window.btView():`<div class="empty">The backtest page did not load. Reload the page.</div>`;
   const p=D.pulse; if(!p) return `<div class="empty">Market data is not published yet.</div>`;
   const rows=(p.stock_oi?.rows||[]).filter(r=>fin(r.price_chg_pct)); const s=p.sectors;
@@ -1012,7 +1021,7 @@ async function markets(){
   const gexHtml=await positioning();
   return `<div class="hero slim"><p class="eyebrow">Markets · session ${esc(day(p.session))}${p.generated?' · updated '+esc(hhmm(p.generated))+' IST':''}</p><h1>How the market is doing</h1>
     <p class="muted">The whole market at a glance, from the F&amp;O stocks and NSE's published numbers. Hover over or tap any chart for details.</p>
-    <div class="actions"><a class="btn primary" href="ml/smart.html">Smart Money: every F&amp;O stock, live →</a><a class="btn" href="#markets/swing">Swing Lab: rules tested on futures →</a><a class="btn" href="#markets/backtest">Backtest your own rule →</a></div>
+    <div class="actions"><a class="btn primary" href="ml/smart.html">Smart Money: every F&amp;O stock, live →</a><a class="btn" href="#markets/strategies">Strategies: all 50, scored daily →</a><a class="btn" href="#markets/swing">Swing Lab: rules tested on futures →</a><a class="btn" href="#markets/backtest">Backtest your own rule →</a></div>
     <nav class="choices" aria-label="Sections">${J.map(([id,l])=>`<a class="chip" href="#markets" data-jump="${id}">${l}</a>`).join('')}</nav></div>
     <h2 class="sec" id="m-mood">1 · Mood</h2>${glance(p)}
     <h2 class="sec" id="m-heat">2 · Sectors today</h2>${sectorBars(s)}
@@ -1253,7 +1262,7 @@ function record(){
     ${equityChart(x.curve,x.capital,'Growth of the paper account')}${tradeBars(x.recent,'Trade by trade')}${meter(x.trades,40)}</article>`;};
   return `<div class="hero slim"><h1>Track record</h1><p class="muted">Two strategies are featured. The others are experiments and live in the Lab. All results are paper trades after estimated costs.</p></div>
     <div class="grid2">
-      ${bookCard('intraday','Options bot · day trades','One defined-risk option spread per index each day, closed by 15:15 at the latest. Target half the maximum profit, stop at half the maximum loss.')}
+      ${bookCard('intraday','Options bot · day trades','Since 15 December: one NIFTY option a day, bought when the opening range breaks, with a 35% stop and out by 15:00. Before that: one option spread per index a day.')}${D.book?.books?.intraday?.recent?.some(t=>fin(t.booked_pnl_rs))?`<div class="note"><b>Costs corrected.</b> Trades before 15 December were charged brokerage on every lot and a flat guess for slippage. They now carry real charges and the recorded bid and ask. The old figures are kept with each trade.</div>`:''}
       ${bookCard('hold','Options bot · hold to expiry','The same entry, held until its target, stop or expiry day.')}
       ${sc.combined?`<article class="card"><header><h3>NIFTY breakout test</h3><span class="pill">${sc.combined.eligible_sessions} sessions</span></header>
         <p class="muted">Buys one NIFTY call or put after the opening range breaks and the move continues. Rules frozen before testing.</p>
@@ -1305,6 +1314,7 @@ function bind(){
   $$('.dvr[data-sector]').forEach(el=>{ const go=()=>{ location.hash='#markets/sector/'+encodeURIComponent(el.dataset.sector); };
     el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } }; });
   if(window.btBind) window.btBind();
+  if(window.stratBind) window.stratBind();
   $$('[data-swside]').forEach(b=>b.onclick=()=>{ S.swingSide=b.dataset.swside; paint(); });
   const swr=$('#swrule'); if(swr) swr.onchange=()=>{ try{ localStorage.setItem('nd-swrule',swr.value); }catch(e){} paint(); };
   $$('[data-stock]').forEach(el=>{ const go=()=>{ location.hash='#markets/stock/'+encodeURIComponent(el.dataset.stock); };
@@ -1339,10 +1349,10 @@ function bind(){
 function resetReplay(){ const R=S.replay; if(!R) return; stopReplay(); R.i=0; $$('.step').forEach(x=>{x.classList.remove('done','now'); const em=$('em',x); if(em) em.textContent='';}); $('#narr').textContent=`Press play to watch ${R.tl.length} recorded steps.`; }
 
 /* ---------------------------------------------------------------- start */
-async function tick(){ await load(); if(!['replay','desk','labframe'].includes(S.tab)&&!location.hash.startsWith('#markets/backtest')) await paint(); else paintStatus(); }   // the backtest form is not repainted under the visitor's fingers
+async function tick(){ await load(); if(!['replay','desk','labframe'].includes(S.tab)&&!/^#markets\/(backtest|strategies)/.test(location.hash)) await paint(); else paintStatus(); }   // the backtest form and the strategies list are not repainted under the visitor's fingers
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) tick(); });
 (async()=>{ await load(); route(); setInterval(()=>{ if(!document.hidden) tick(); },30000); setInterval(paintStatus,15000); })();
 window.NDNEXT={S,get D(){return D;}};
-/* shared with bt.js (the Backtest page), which is loaded as its own file */
-window.NDH={$,$$,esc,fin,num,day,MON,cls,crumbs,dailyCandles,bars1m,paint,get D(){return D;}};
+/* shared with bt.js (Backtest) and strat.js (Strategies), which are loaded as their own files */
+window.NDH={$,$$,esc,fin,num,rs,srs,labNode,day,MON,cls,crumbs,dailyCandles,bars1m,paint,get D(){return D;}};
 })();

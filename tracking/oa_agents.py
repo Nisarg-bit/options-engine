@@ -82,6 +82,13 @@ class Deps:
         import paper_book_api as PBA
         return PBA.price(und, expiry, strike, kind, now)
 
+    def quote(self, und, expiry, strike, kind, now=None):
+        """(bid, ask), or None: then the trade keeps the card's cost estimate."""
+        if self._price:
+            return None                                     # injected test prices carry no book
+        import paper_book_api as PBA
+        return PBA.quote(und, expiry, strike, kind, now)
+
     def is_trading_day(self, d):
         if self._td:
             return self._td(d)
@@ -262,6 +269,11 @@ class Entry(Agent):
     def handle(self, c, ev, now):
         run, und = ev["scan_id"], ev["instrument_id"]
         card = ev["payload"]["card"]
+        if self.book == "intraday" and PB.rule_active(now.date()):
+            self.emit(c, "EntrySkipped", now, {"book": self.book, "blocker": None, "reason":
+                      "spreads are no longer day-traded; the intraday paper book follows the opening-range rule"},
+                      src=ev, event_id=f"{run}:skip:{self.book}")
+            return self.e.settle_run(c, run, now)
         blocker = c.execute("SELECT trade_id FROM trades WHERE underlying=? AND mode=? AND status='OPEN'",
                             (und, self.book)).fetchone()
         if blocker:
@@ -274,6 +286,8 @@ class Entry(Agent):
                 "lot": md["inputs"].get("lot")}
         tmp = PB.empty_state()
         t = PB.open_trade(tmp, self.book, und, card, view, now)              # the paper book's own numbers
+        if PB.rule_active(now.date()):
+            PB.apply_costs(t, lambda *a: self.e.deps.quote(*a, now=now))
         tid = f"oa-{und}-{self.book}-{now.date().isoformat()}"
         t.update(id=tid, run=run)
         lot = t.get("lot_size") or 1
@@ -352,6 +366,8 @@ class PaperExit(Agent):
         b = tr["body"]
         t = b["pb"]
         p = ev["payload"]
+        if t.get("cost_model") == "measured":
+            PB.apply_costs(t, lambda *a: self.e.deps.quote(*a, now=now), closing=True)
         PB.close_trade(t, p["gross_rs"], now, p["reason"])                      # the paper book's own numbers
         lot = t.get("lot_size") or 1
         for k, l in enumerate(t["legs"]):

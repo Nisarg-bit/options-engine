@@ -10,10 +10,10 @@ from fastapi import APIRouter
 import paper_book as PB
 
 router = APIRouter()
-_chains = {}            # (und, expiry) -> (minute, {(strike, kind): mid})
+_chains = {}            # (und, expiry) -> (minute, {(strike, kind): (mid, bid, ask)})
 
 
-def price(und, expiry, strike, kind, now=None):
+def _leg(und, expiry, strike, kind, now=None):
     import api
     minute = (now or datetime.now(PB.IST)).strftime("%Y-%m-%d %H:%M")
     key = (und, expiry)
@@ -23,11 +23,48 @@ def price(und, expiry, strike, kind, now=None):
         book = {}
         for r in rows or []:
             for k in ("CE", "PE"):
-                m = (r.get(k) or {}).get("mid")
-                if m is not None:
-                    book[(float(r["strike"]), k)] = m
+                x = r.get(k) or {}
+                if x.get("mid") is not None:
+                    book[(float(r["strike"]), k)] = (x["mid"], x.get("bid"), x.get("ask"))
         _chains[key] = hit = (minute, book)
     return hit[1].get((float(strike), kind))
+
+
+def price(und, expiry, strike, kind, now=None):
+    x = _leg(und, expiry, strike, kind, now)
+    return x[0] if x else None
+
+
+def quote(und, expiry, strike, kind, now=None):
+    """(bid, ask) on the collector's latest book, or None."""
+    x = _leg(und, expiry, strike, kind, now)
+    return (x[1], x[2]) if x and x[1] and x[2] else None
+
+
+def forward(now):
+    """(put-call parity level, nearest expiry, lot) for NIFTY at this minute, or None. Same index series as the test."""
+    import api
+    day = api.latest_session()
+    if str(day) != now.date().isoformat():
+        return None
+    bars = api.last_bars(day, "NIFTY")
+    if bars is None or bars.empty:
+        return None
+    live = [e for e in bars["expiry"].unique() if str(e)[:10] >= now.date().isoformat()]
+    if not live:
+        return None
+    exp = min(str(e)[:10] for e in live)
+    _leg("NIFTY", exp, 0, "CE", now)                       # fills the cache for this minute
+    book = _chains[("NIFTY", exp)][1]
+    best = min((abs(book[(k, "CE")][0] - book[(k, "PE")][0]), k) for k, c in book if c == "CE" and (k, "PE") in book) \
+        if any(c == "CE" and (k, "PE") in book for k, c in book) else None
+    if not best:
+        return None
+    k = best[1]
+    lot, source = api.lot_for("NIFTY", day)
+    if source == "fallback":                                # an unverified lot size is not traded on
+        return None
+    return k + book[(k, "CE")][0] - book[(k, "PE")][0], exp, lot
 
 
 def run_step(now=None):
@@ -37,10 +74,10 @@ def run_step(now=None):
     now = now or datetime.now(PB.IST)
     st = PB.load()
     try:
-        events = PB.step(st, now, OV.api_options_view, price, MK.is_trading_day)
+        events = PB.step(st, now, OV.api_options_view, price, MK.is_trading_day, quote=quote, forward=forward)
     except Exception as e:  # noqa: BLE001 -- the agent must not take the publisher down
         return [f"step failed: {type(e).__name__}: {e}"]
-    if events or any(t["status"] == "open" for t in st["trades"]) or st["skips"]:
+    if events or any(t["status"] == "open" for t in st["trades"]) or st["skips"] or st.get("opening_range"):
         PB.save(st)
     for e in events:
         print("paper_book:", e)

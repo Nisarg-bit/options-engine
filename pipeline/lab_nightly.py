@@ -144,6 +144,14 @@ def main(argv):
     print(f"lab: swing {sw['summary']['trades']} trades, {len(sw['radar'])} radar signals, "
           f"summary {size_kb(sw['summary']):.0f} KB, per stock {size_kb(sw['sym']) / max(len(sw['sym']), 1):.1f} KB avg, "
           f"{time.time() - t0:.0f}s", flush=True)
+    daily = None
+    try:                                                              # the Strategies page's daily stock rules; never stops the lab
+        import strategies51_daily as SD
+        daily = {**SD.table(cont), "built": int(time.time())}
+        daily["table"] = [{"id": k.split()[0], "side": k.split()[1], **v} for k, v in daily["table"].items()]
+        print(f"lab: {len(daily['table'])} daily strategy results, {time.time() - t0:.0f}s", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"lab: daily strategies failed: {type(e).__name__}: {e}", flush=True)
     if fetch:
         import hl52
         import research_fetch as RF
@@ -153,6 +161,8 @@ def main(argv):
     print(f"lab: research {len(rs)} notes, {size_kb(rs) / max(len(rs), 1):.1f} KB avg, {time.time() - t0:.0f}s", flush=True)
     if not dry:
         publish(sw, rs)
+        if daily:
+            _db().reference("/strategies/daily").set(_clean(daily))
         print(f"lab: published {SWING} and {RESEARCH}, {time.time() - t0:.0f}s", flush=True)
     return 0
 

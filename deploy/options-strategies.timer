@@ -1,0 +1,9 @@
+[Unit]
+Description=Strategy scores, every trading day after the close (16:45 IST)
+
+[Timer]
+OnCalendar=Mon-Fri *-*-* 11:15:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

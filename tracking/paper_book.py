@@ -11,8 +11,19 @@ differ only in how they exit:
     hold      target / stop, else held and closed at 15:15 on expiry day
 
 Target: half the max profit (or 1 x the max loss when profit is uncapped).
-Stop: half the max loss. Marks use the chain's mid prices every minute; costs
-are the catalogue's estimated fees + slippage for the round trip.
+Stop: half the max loss. Marks use the chain's mid prices every minute.
+
+From RULE_FROM (15 Dec 2026, at the owner's request) the INTRADAY book no longer
+takes the spread card. It trades one rule, the opening-range continuation
+(tracking/opening_range.py): the best intraday rule of the 49 tested on our own
+quotes. The hold book is unchanged.
+
+Costs, from the same date: real charges per executed order (one order per leg,
+not one per lot) plus the half-spread measured on the book at entry and at exit.
+Until then each trade was charged the catalogue's one-lot estimate times the
+lots, which billed brokerage per lot and 1 point a leg of slippage each way.
+Older trades were re-priced at recorded quotes on 14 Dec 2026; their first
+figures are kept beside the new ones (booked_costs_rs, booked_pnl_rs).
 
 Nothing here places an order. State is one JSON file, data/paper_book.json.
 step() is cheap and safe to call every minute: it never raises, and a failed
@@ -22,6 +33,8 @@ import json
 import os
 from datetime import date, datetime, time as dtime, timedelta, timezone
 
+import opening_range as OR
+import pricing as P
 import project_paths
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -34,6 +47,7 @@ INDICES = ("NIFTY", "BANKNIFTY")
 ENTRY = dtime(9, 30)
 LAST_ENTRY = dtime(15, 0)         # no data at 09:30 (restart, thin chain): retried each minute until here
 CLOSE = dtime(15, 15)
+RULE_FROM = date(2026, 12, 15)    # the intraday book trades opening_range.py, and costs are measured, from here on
 TARGET_OF_MAX_PROFIT = 0.5
 STOP_OF_MAX_LOSS = 0.5
 
@@ -59,6 +73,44 @@ def save(st, path=None):
     tmp = path + ".tmp"
     json.dump(st, open(tmp, "w"), indent=0)
     os.replace(tmp, path)
+
+
+# ------------------------------------------------------------------ costs
+
+def rule_active(day):
+    return day >= RULE_FROM
+
+
+def measured_costs(trade, entry_quotes, exit_quotes=None):
+    """Charges per executed order plus the half-spread crossed at entry and exit, in rupees. Quotes are [(bid, ask)] in leg
+    order. Without exit quotes the entry's spread and premium stand in for the exit. None when a quote is missing."""
+    ex = exit_quotes or entry_quotes
+    if len(entry_quotes) != len(trade["legs"]) or not all(entry_quotes) or not all(ex):
+        return None
+    fills, spread = [], 0.0
+    for l, (b0, a0), (b1, a1) in zip(trade["legs"], entry_quotes, ex):
+        n = abs(l["qty"]) * (trade.get("lot_size") or 1) * trade["lots"]
+        buy = l["qty"] > 0
+        fills += [("buy" if buy else "sell", a0 if buy else b0, n), ("sell" if buy else "buy", b1 if buy else a1, n)]
+        spread += ((a0 - b0) / 2 + (a1 - b1) / 2) * n
+    return round(P.fill_costs(fills, P.current_costs_for(trade["underlying"])) + spread)
+
+
+def quotes_for(trade, quote):
+    return [quote(trade["underlying"], l["expiry"], l["strike"], l["kind"]) for l in trade["legs"]] if quote else []
+
+
+def apply_costs(trade, quote, closing=False):
+    """Replace the estimate with measured costs when every leg has a live quote; otherwise the figure in place stays."""
+    q = quotes_for(trade, quote)
+    if not q or not all(q):
+        return
+    first = trade.get("entry_quotes") if closing else None
+    c = measured_costs(trade, first or q, q if closing else None)
+    if c is not None:
+        trade["costs_rs"], trade["cost_model"] = c, "measured"
+        if not closing:
+            trade["entry_quotes"] = [list(x) for x in q]
 
 
 # ------------------------------------------------------------------ rules
@@ -110,6 +162,8 @@ def mark_pnl(trade, price):
 
 
 def exit_reason(trade, gross, now):
+    if trade.get("rule") == OR.KEY:
+        return OR.exit_reason(trade, gross, now)
     if gross is not None:
         if gross >= trade["target_rs"]:
             return "target"
@@ -136,10 +190,12 @@ def close_trade(trade, gross, now, reason):
     trade["pnl_rs"] = round(gross - trade["costs_rs"])
 
 
-def step(st, now, views, price, is_trading_day):
+def step(st, now, views, price, is_trading_day, quote=None, forward=None):
     """One minute of the agent. views: /api/options_view payload (or a callable
     returning it, only called when an entry is due). price(und, expiry, strike,
-    kind) -> mid or None. Returns the list of things that happened."""
+    kind) -> mid or None. quote(...) -> (bid, ask) or None. forward(now) ->
+    (index level, expiry, lot) for the opening-range rule. Returns the list of
+    things that happened."""
     events = []
     today = now.date().isoformat()
     if not is_trading_day(now.date()):
@@ -158,9 +214,21 @@ def step(st, now, views, price, is_trading_day):
             if g is None and t["mark"]:          # no fresh price at the bell: last mark
                 g = t["mark"]["pnl_rs"] + t["costs_rs"]
             if g is not None:
+                if t.get("cost_model") == "measured" and t.get("rule") != OR.KEY:
+                    apply_costs(t, quote, closing=True)
                 close_trade(t, g, now, why)
                 events.append(f"closed {t['book']} {t['underlying']} {t['label']}: {why}, {t['pnl_rs']:+,}")
-    # 2. enter
+    # 2. the intraday book's own rule
+    books = BOOKS
+    if rule_active(now.date()):
+        books = ("hold",)
+        if forward and not any(t["book"] == "intraday" and t["date"] == today for t in st["trades"]):
+            try:
+                ev = OR.step(st, now, forward, quote, CAPITAL)
+            except Exception as e:  # noqa: BLE001 -- the rule must not stop the hold book's marks and exits
+                ev = f"opening-range rule failed this minute: {type(e).__name__}: {e}"
+            events += [ev] if ev else []
+    # 3. enter
     if not (ENTRY <= now.time() <= LAST_ENTRY):
         return events
     due = [u for u in INDICES
@@ -178,12 +246,14 @@ def step(st, now, views, price, is_trading_day):
             st["skips"].append({"date": today, "underlying": u, "reason": why, "final": final})
             continue
         st["skips"] = [s for s in st["skips"] if not (s["underlying"] == u and s["date"] == today)]
-        for b in BOOKS:
+        for b in books:
             # one open trade per index per book: a 'hold' trade still running blocks a new one
             if any(t["book"] == b and t["underlying"] == u and t["status"] == "open" for t in st["trades"]):
                 events.append(f"{b} {u}: previous trade still open, no new entry")
                 continue
             t = open_trade(st, b, u, card, iv, now)
+            if rule_active(now.date()):
+                apply_costs(t, quote)
             events.append(f"opened {b} {u} {t['label']} x{t['lots']}{' (weak lead)' if t['weak'] else ''}")
     return events
 
@@ -227,4 +297,6 @@ def summary(st, now=None):
                       "target": "50% of max profit (1x max loss if profit uncapped)",
                       "stop": "50% of max loss", "risk_per_trade": "1% of the book per index"},
             "books": {b: book_summary(st, b) for b in BOOKS},
+            "intraday_rule": OR.status(st, now.date()) if now.date() >= RULE_FROM else
+            {"key": OR.KEY, "label": OR.LABEL, "state": "starts", "text": "Starts trading on paper on 15 December."},
             "skips_today": [s for s in st["skips"] if s["date"] == today]}
