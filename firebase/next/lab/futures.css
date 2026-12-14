@@ -15,6 +15,7 @@
 #sfut h3{font-size:14px;color:var(--sf-ink);margin:0 0 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #sfut .sf-sub{color:var(--sf-muted);font-size:12.5px;margin:3px 0 8px}
 #sfut .sf-ctl{display:flex;gap:10px;flex-wrap:wrap}
+@media (max-width:700px){#sfut .sf-ctl{min-width:0;max-width:calc(100vw - 32px)}#sfut .sf-tabs{max-width:100%;overflow-x:auto;scrollbar-width:none}#sfut .sf-tabs button{flex:none}}
 #sfut .sf-tabs{display:inline-flex;gap:4px;background:var(--sf-surface);border:1px solid var(--sf-line);border-radius:12px;padding:4px}
 #sfut .sf-tabs button{border:0;background:none;font:600 13px/1 inherit;font-family:inherit;color:var(--sf-muted);padding:8px 14px;border-radius:9px;cursor:pointer}
 #sfut .sf-tabs button[aria-selected="true"]{background:var(--sf-accent-soft);color:var(--sf-accent)}

@@ -7,6 +7,7 @@
   const esc = v => H().esc(v), fin = v => H().fin(v), rs = v => H().rs(v), srs = v => H().srs(v), cls = v => H().cls(v), day = v => H().day(v);
   const GROUPS = [['all', 'All'], ['day', 'Intraday'], ['sell', 'Option selling'], ['hold', 'Overnight'], ['swing', 'Swing stocks']];
   const STATE = { trading: ['Trading', 'live'], ready: ['Ready to review', 'live'], watching: ['Watching', ''], losing: ['Losing', 'warn'] };
+  const NAMES = {"OR": "Opening-range breakout", "6.3": "Buying at the biggest open interest", "6.6": "Momentum option buying", "W3": "First 5-minute breakout", "5.5": "5 EMA reversal, first hour", "2.2": "Supertrend + pivots", "3.6": "Donchian pullback", "5.1": "SAR + RSI + Heikin Ashi", "7.7": "Two-legged pullback", "2.6": "Double RSI", "3.2": "Smart Money order blocks", "1.3": "MACD + Fibonacci", "2.5": "Pivot pullback", "3.1": "Dow Theory breaks", "7.1": "9/21 EMA + range break", "2.7": "CPR trend or range day", "5.3": "RSI + VWAP scalp", "2.4": "RSI + volume oscillator", "1.2": "Williams %R pullback", "1.1": "Bollinger gap-to-band", "5.2": "RSI divergence + Bollinger", "5.4": "1-minute consolidation", "1.6": "Bollinger squeeze breakout", "3.4": "Fractals + 50 SMA", "2.3": "VWAP band reversal", "7.3": "Pin bar in a range", "2.1": "200 MA + Fibonacci", "W1": "Straddle, stop moved to cost", "W2": "Expiry-day stacking straddle", "6.11": "3:00 PM decay selling", "6.9": "Theta decay straddle", "6.8": "Combined-stop strangle", "6.12": "Momentum selling", "6.5": "Straddle below its VWAP", "6.4": "Supertrend option selling", "6.2": "Multi-time option selling", "6.10": "Overnight call buying", "6.7": "Expiry decay strangle", "6.13": "Swing straddle buying", "6.1": "VIX-based weekly calendar", "sw-4.4": "M and W on RSI", "sw-7.4": "Retest of a breakout", "sw-1.6": "Bollinger squeeze (daily)", "sw-1.7": "Ichimoku cloud", "sw-4.1": "Pivots, positional", "sw-4.3": "Relative strength", "sw-4.2": "Supertrend + RSI 60/40", "sw-7.2": "Rally, base, breakout", "sw-1.5": "Gap zones", "sw-1.4": "Triangle breakout", "sw-7.6": "Volatility contraction"};
   let view = 'all';
   const open = new Set();
 
@@ -68,7 +69,7 @@
   }
 
   window.stratView = async function () {
-    const { crumbs, labNode } = H(), head = crumbs([['Markets', '#markets'], ['Strategies', '']]);
+    const { crumbs, labNode } = H(), head = '';
     const [s, d] = await Promise.all([labNode('strategies/summary'), labNode('strategies/daily')]);
     if (!s) return head + `<div class="empty">The strategy scores have not been published yet. They are rebuilt every evening after the close.</div>`;
     const R = s.rules, up = R.filter(r => r.all.net > 0).length, or = R.find(r => r.state === 'trading'), live = H().D?.book?.intraday_rule;
@@ -85,8 +86,13 @@
       <div class="note"><b>Read this honestly.</b> With this many strategies on the same days, the best one can look good by luck alone, and none here is proven. A strategy is worth reviewing only after ${s.needed} new sessions in profit since it was added on ${esc(day(s.live_from))}. Option sellers are scored without a cap on losses. Paper research only, not advice.</div>`;
   };
 
+  /* for the site search: every strategy, and a way to land on one */
+  let land = null;
+  window.stratList = () => [...Object.entries(INFO().RULES).map(([id, x]) => ({ id, name: NAMES[id] || id, sees: x.sees })), ...Object.entries(INFO().SWING).map(([id, x]) => ({ id: 'sw-' + id, name: NAMES['sw-' + id] || id, sees: x.sees }))];
+  window.stratOpen = id => { view = 'all'; open.add(id); land = id; };
   window.stratBind = function () {
     const { $$, paint } = H();
+    if (land) { const x = $$('details[data-st]').find(y => y.dataset.st === land); if (x) { land = null; setTimeout(() => { x.scrollIntoView({ block: 'start' }); scrollBy(0, -130); }, 60); } }
     $$('[data-stg]').forEach(b => b.onclick = () => { view = b.dataset.stg; paint(); });
     $$('details[data-st]').forEach(x => x.ontoggle = () => { if (x.open) open.add(x.dataset.st); else open.delete(x.dataset.st); });
   };

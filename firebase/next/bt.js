@@ -212,7 +212,7 @@
     const p = H().D?.pulse, syms = [...new Set((p?.stock_oi?.rows || []).map(r => r.symbol))].sort();
     if (syms.length && !syms.includes(ST.sym)) ST.sym = syms[0];
     const r = ST.rule, tf = ST.tf, unit = tf === 'd1' ? 'days' : 'bars';
-    const head = crumbs([['Markets', '#markets'], ['Backtest', '']]);
+    const head = '';
     return head + `<div class="hero slim"><p class="eyebrow">Research · runs in your browser</p><h1>Backtest a rule</h1>
       <p class="muted">Pick a stock, describe when to get in and out, and see how that rule would have done on its past candles, after charges.</p></div>
       <div class="card bt">

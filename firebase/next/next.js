@@ -293,7 +293,7 @@ const LAB=[
 const LABNAME=Object.fromEntries(LAB.flatMap(([,xs])=>xs.map(([id,t])=>[id,t])));
 function labOn(id){
   const w=$('#labwrap'); w.hidden=!id; if(!id) return;
-  $('#labtitle').textContent=LABNAME[id]||id;
+  $('#labtitle').textContent=window.NAV.title('#lab/'+id)||LABNAME[id]||id;
   let f=$('#labframe');
   if(!f){ f=document.createElement('iframe'); f.id='labframe'; f.title='Lab section'; f.src=`lab/index.html#${id}`; f.setAttribute('scrolling','no'); w.appendChild(f);
     setInterval(fitFrame,700); f.addEventListener('load',()=>{ fitFrame(); topOnce(); }); }
@@ -314,9 +314,10 @@ function route(){
   if(t==='agentdesk'){ S.tab='desk'; labOn(null); deskOn(true); markNav(); paintStatus(); scrollTo(0,0); return; }   // desk.js paints itself
   if(t==='lab'&&sub&&LABNAME[sub]&&sub!=='agentdesk'){ S.tab='labframe'; deskOn(false); $('#view').hidden=true; labOn(sub); markNav(); paintStatus(); scrollTo(0,0); return; }
   labOn(null); deskOn(false);
-  S.tab=['today','markets','trades','record','learn','lab','replay'].includes(t)?t:'today'; scrollTo(0,0); paint();
+  S.tab=['today','markets','stocks','trades','record','learn','lab','replay'].includes(t)?t:'today'; scrollTo(0,0); paint();
 }
-function markNav(){ $$('.tabs [data-tab], .dock [data-tab]').forEach(a=>a.setAttribute('aria-current',
+function markNav(){ window.NAV.mark(); }
+function markNavOld(){ $$('.tabs [data-tab], .dock [data-tab]').forEach(a=>a.setAttribute('aria-current',
   a.dataset.tab===S.tab||(S.tab==='replay'&&a.dataset.tab==='today')||((S.tab==='desk'||S.tab==='labframe')&&a.dataset.tab==='lab')?'page':'false')); }
 addEventListener('hashchange',route);
 $('#theme').onclick=()=>{ const t=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark'; document.documentElement.setAttribute('data-theme',t); try{localStorage.setItem('nd-theme',t);}catch(e){} if(S.tab==='markets') drawTree();
@@ -334,16 +335,19 @@ async function paint(){
   const v=$('#view');
   if(!D.desk&&!D.view){ v.innerHTML=`<div class="empty">${esc(ERR?`Could not load the data: ${ERR}.`:'Loading today…')}</div>`; return; }
   /* pages that fetch run details are async: a slower, older paint must never overwrite a newer page */
-  const my=++PAINTS, tab=S.tab; let html;
+  const my=++PAINTS, tab=S.tab, at=location.hash; let html;
+  const slow=v.dataset.at!==at&&setTimeout(()=>{ if(my===PAINTS) v.innerHTML='<div class="empty">Loading…</div>'; },350);   // never leave the last page under a new heading
   if(tab==='today') html=await today();
   else if(tab==='markets') html=await markets();
+  else if(tab==='stocks') html=await stocksView();
   else if(tab==='trades') html=await trades();
   else if(tab==='record') html=record();
   else if(tab==='learn') html=learn();
   else if(tab==='lab') html=lab();
   else if(tab==='replay') html=await replayView();
+  clearTimeout(slow);
   if(my!==PAINTS||tab!==S.tab) return;
-  v.innerHTML=html; if(tab==='markets') drawTree();
+  v.dataset.at=at; v.innerHTML=html; if(tab==='markets') drawTree();
   bind();
 }
 
@@ -435,7 +439,7 @@ async function today(){
   return `<div class="hero"><p class="eyebrow">${esc(day(todayIso()+'T'))} · paper trading</p><h1>${esc(hero)}</h1>${v?.odds?oddsBar(v.odds):''}
     <p class="muted">${v?esc(volSentence(v.vol||{},D.ticker?.vix)):''} One trade per index per day, at most 1% of a ₹20 lakh paper account at risk.</p>
     <div class="actions"><a class="btn primary" href="#replay">▶ Replay a real day</a><a class="btn" href="#learn">How it works</a></div></div>
-    ${specialDay()}${pulseStrip()}
+    ${window.NAV.shortcuts()}${specialDay()}${pulseStrip()}
     <h2 class="sec">Today's calls</h2>${ruleCard()}<div class="grid3">${cards.join('')}</div>${week}
     <div class="grid3 wide">${stockCard()}${alertsFeed()}${recordMini()}</div>`;
 }
@@ -759,7 +763,7 @@ function sectorView(name){
   const mx=Math.max(0.01,...rows.map(r=>Math.abs(r.price_chg_pct))), up=rows.filter(r=>r.price_chg_pct>0).length, dn=rows.filter(r=>r.price_chg_pct<0).length;
   const avg=agg?.chg_pct??(rows.reduce((a,r)=>a+r.price_chg_pct,0)/(rows.length||1));
   const wkmo=Object.fromEntries((agg?.stocks||[]).filter(t=>fin(t.ret_1w)||fin(t.ret_1m)).map(t=>[t.symbol,t]));
-  return `${crumbs([['Markets','#markets'],['Sectors','#markets'],[name,'']])}
+  return `${crumbs([['Market','#markets'],['Sectors','#markets/sectors'],[name,'']])}
     <div class="hero slim"><p class="eyebrow">Sector · session ${esc(day(p.session))}</p><h1>${esc(name)} <span class="pill ${avg>=0?'':'warn'}">${fpc(avg)}</span></h1>
     <p class="muted">${rows.length} stock futures. Tap one to see its candlestick chart, VWAP and indicators.</p></div>
     <div class="kpis card" style="margin-bottom:14px"><div><span>Up / down</span><b><i class="up">${up}</i> / <i class="down">${dn}</i></b></div>
@@ -940,7 +944,7 @@ function swingCard(s,sym){
 }
 async function swingView(){
   const [sm,rd]=await Promise.all([labNode('swing/summary'),labNode('swing/radar')]);
-  const head=crumbs([['Markets','#markets'],['Swing Lab','']]);
+  const head='';
   if(!sm) return head+`<div class="empty">The Swing Lab has not been published yet. It is rebuilt every evening after the close.</div>`;
   D.swingExits=sm.exits;
   const ok=(sm.rules||[]).filter(r=>r.status==='ok'), held=ok.filter(r=>r.holds_up);
@@ -982,7 +986,7 @@ async function stockView(sym){
       swCtl=`<div class="swbar"><label>Swing Lab trades <select id="swrule"><option value="off">Off</option>${opts.map(([i,r,n])=>`<option value="${esc(r.join('|'))}" ${sel===i?'selected':''}>${esc(r[1])} · ${r[0]} · ${n} trade${n>1?'s':''}</option>`).join('')}</select></label>
         ${sel!=null?`<span class="small">${bx.length} trade${bx.length===1?'':'s'} on ${esc(sym)} in this window, ${w} won, ${rr(tot)} in total after charges · exit: ${esc(D.swingExits?.[ch.rules[sel][2]]||ch.rules[sel][2])}</span>`:`<span class="small muted">Pick a rule to see its past trades on this chart.</span>`}</div>`; } }
   const k=kf&&(kf.c||[]).length?kf:kc;                         // Today card falls back to the chart's data
-  const head=`${crumbs([['Markets','#markets'],[sec,`#markets/sector/${encodeURIComponent(sec)}`],[sym,'']])}
+  const head=`${crumbs([['Stocks','#stocks'],[sec,`#markets/sector/${encodeURIComponent(sec)}`],[sym,'']])}
     <div class="hero slim"><p class="eyebrow">Stock future · ${esc(sec)}${k?.session?` · session ${esc(day(k.session))}`:''}</p>
     <h1>${esc(sym)} ${r?`<span class="num">${num(r.last,2)}</span> <span class="pill ${r.price_chg_pct>=0?'':'warn'}">${fpc(r.price_chg_pct)}</span>`:''}</h1></div>`;
   const tfBar=`<div class="seg tfbar" role="group" aria-label="Timeframe">${Object.entries(TF).map(([key,[l]])=>`<button data-tf="${key}" aria-pressed="${tf===key}">${l}</button>`).join('')}</div>`;
@@ -1008,30 +1012,71 @@ async function stockView(sym){
     ${await (async()=>{ const [note,sw,sm]=await notesP; if(sm) D.swingExits=sm.exits; return `<h2 class="sec">Research</h2>${researchCard(note)}${swingCard(sw,sym)}`; })()}
     <p class="small muted">Nearest-month future, 15-minute candles from the latest session. For information only; not a recommendation.</p>`;
 }
+/* ---------------------------------------------------------------- MARKET: one page per question (they were eight sections of one page) */
+const MPAGE={sectors:['Sectors','Which sectors lead and which lag. Open one to see its stocks.'],index:['Index levels','The levels that option positions may be defending. A model estimate.'],
+  buildup:['Build-up','Where futures positions are being added or closed.'],movers:['Movers','The biggest moves today, and stocks near their 52-week highs and lows.'],
+  flow:['Money flow','What the big investors did, and where money moved today.'],blocks:['Order blocks','Zones where large orders may be waiting, for the 24 most active stocks.']};
+async function marketPage(k){
+  const p=D.pulse; if(!p) return `<div class="empty">Market data is not published yet.</div>`;
+  const rows=(p.stock_oi?.rows||[]).filter(r=>fin(r.price_chg_pct));
+  const body=k==='sectors'?sectorBars(p.sectors):k==='index'?await positioning():k==='buildup'?positions(p.stock_oi,rows)+oiTable(p.stock_oi)
+    :k==='movers'?`<div class="grid2">${movers(rows,'price_chg_pct',1,'Top gainers','% change from yesterday’s close')}${movers(rows,'price_chg_pct',-1,'Top losers','% change from yesterday’s close')}</div><h2 class="sec">52-week highs and lows</h2><div class="grid2">${card52(rows,'hi')}${card52(rows,'lo')}</div><p class="muted small">The 52-week range comes from NSE's daily files and is not adjusted for splits or bonuses.</p>`
+    :k==='flow'?flows(p):orderBlocks(p.order_blocks);
+  return `<div class="hero slim"><p class="eyebrow">${esc(day(p.session))}${p.generated?' · updated '+esc(hhmm(p.generated))+' IST':''}</p><h1>${MPAGE[k][0]}</h1><p class="muted">${MPAGE[k][1]}</p></div>${body}<p class="muted small">For information only; not a recommendation.</p>`;
+}
+/* the overview's tiles: one number from each page, and the way in */
+async function marketTiles(p){
+  const s=(p.sectors?.sectors||[]).filter(x=>fin(x.chg_pct)).sort((a,b)=>b.chg_pct-a.chg_pct), rows=(p.stock_oi?.rows||[]).filter(r=>fin(r.price_chg_pct)).sort((a,b)=>b.price_chg_pct-a.price_chg_pct), c=p.stock_oi?.counts||{}, f=p.fii_dii?.cash||{}, fl=p.flow;
+  let g=null; try{ const ch=await chainAll(), e=chainExps(ch,'NIFTY')[0]; g=e&&gexOf(e); }catch(e){}
+  const t=(k,big,small)=>`<a class="card mtile" href="#markets/${k}"><span class="muted">${MPAGE[k][0]}</span><b>${big}</b><small class="muted">${small}</small></a>`, mv=(n,v)=>`${esc(n)} <i class="${cls(v)}">${fpc(v)}</i>`;
+  return `<h2 class="sec">Look closer</h2><div class="grid3">
+    ${s.length?t('sectors',mv(s[0].sector,s[0].chg_pct),`Weakest: ${mv(s[s.length-1].sector,s[s.length-1].chg_pct)}`):''}
+    ${g?t('index',`NIFTY ${num(g.putWall)} to ${num(g.callWall)}`,'Between the put wall and the call wall'):''}
+    ${t('buildup',`${c['long buildup']||0} buying, ${c['short buildup']||0} selling`,'Stocks with fresh futures positions')}
+    ${rows.length?t('movers',mv(rows[0].symbol,rows[0].price_chg_pct),`Biggest fall: ${mv(rows[rows.length-1].symbol,rows[rows.length-1].price_chg_pct)}`):''}
+    ${t('flow',f.fii?`Foreign <i class="${cls(f.fii.net_cr)}">${cr(f.fii.net_cr)}</i>`:'Money flow',f.dii?`Domestic ${cr(f.dii.net_cr)}, ${esc(day(p.fii_dii.date))}`:'')}
+    ${t('blocks',`${(p.order_blocks||[]).length} stocks`,'The most active, with their price zones')}</div>`;
+}
+/* ---------------------------------------------------------------- STOCKS: find one of the F&O stocks */
+const STK={q:'',sec:'',read:'',by:'symbol',dir:1};
+const READS=[['long buildup','Buyers adding'],['short buildup','Sellers adding'],['short covering','Sellers exiting'],['long unwinding','Buyers exiting'],['neutral','Little change']];
+function stockRows(){
+  const q=STK.q.trim().toUpperCase(), k=STK.by, v=r=>k==='symbol'||k==='sector'?String(r[k]||''):(fin(r[k])?+r[k]:-1e9);
+  return (D.pulse?.stock_oi?.rows||[]).filter(r=>(!q||r.symbol.includes(q))&&(!STK.sec||r.sector===STK.sec)&&(!STK.read||r.read===STK.read)).sort((a,b)=>{ const x=v(a),y=v(b); return (x<y?-1:x>y?1:0)*STK.dir||(a.symbol<b.symbol?-1:1); });
+}
+const stockTrs=()=>stockRows().map(r=>`<tr data-stock="${esc(r.symbol)}" tabindex="0"><td><b>${esc(r.symbol)}</b></td><td>${esc(r.sector||'Others')}</td><td class="r">${num(r.last,2)}</td><td class="r ${cls(r.price_chg_pct)}">${fpc(r.price_chg_pct)}</td><td class="r">${fpc(r.oi_chg_pct)}</td><td>${esc((READS.find(x=>x[0]===r.read)||['','—'])[1])}</td><td class="r">${fin(r.from_high_pct)?Math.abs(r.from_high_pct).toFixed(1)+'%':'—'}</td></tr>`).join('')||`<tr><td colspan="7" class="muted">No stock matches. Clear a filter to see more.</td></tr>`;
+async function stocksView(){
+  if(location.hash.startsWith('#stocks/odds')) await tmIndex();
+  if(location.hash.startsWith('#stocks/odds')) return `<div class="hero slim"><h1>Breakout odds</h1><p class="muted">The Time Machine replays the rest of the day thousands of times from a stock's own history.</p></div>${tmSection()}${tmExplorer()}`;
+  const p=D.pulse, all=p?.stock_oi?.rows||[]; if(!all.length) return `<div class="empty">Stock data is not published yet.</div>`;
+  const secs=[...new Set(all.map(r=>r.sector||'Others'))].sort(), o=(v,l,s)=>`<option value="${esc(v)}" ${v===s?'selected':''}>${esc(l)}</option>`;
+  const H=[['symbol','Stock'],['sector','Sector'],['last','Price','r'],['price_chg_pct','Today','r'],['oi_chg_pct','Open interest','r'],['read','Positions'],['from_high_pct','Below 52-week high','r']];
+  return `<div class="hero slim"><p class="eyebrow">${esc(day(p.session))}${p.generated?' · updated '+esc(hhmm(p.generated))+' IST':''}</p><h1>All F&amp;O stocks</h1><p class="muted">Open a stock for its chart, company note and strategy signals.</p></div>
+    <div class="stkbar"><input id="stk-q" type="search" placeholder="Find a stock" aria-label="Find a stock" value="${esc(STK.q)}" autocomplete="off"><select id="stk-sec" aria-label="Sector">${o('','All sectors',STK.sec)}${secs.map(s=>o(s,s,STK.sec)).join('')}</select><select id="stk-read" aria-label="Positions">${o('','Any positions',STK.read)}${READS.map(([v,l])=>o(v,l,STK.read)).join('')}</select><span class="muted" id="stk-n">${stockRows().length} stocks</span></div>
+    <div class="card"><div class="tblw"><table class="tbl stk"><thead><tr>${H.map(([k,l,c])=>k==='read'?`<th>${l}</th>`:`<th class="${c||''}" aria-sort="${STK.by===k?(STK.dir>0?'ascending':'descending'):'none'}"><button data-stksort="${k}">${l}${STK.by===k?(STK.dir>0?' ▲':' ▼'):''}</button></th>`).join('')}</tr></thead><tbody id="stk-rows">${stockTrs()}</tbody></table></div></div>`;
+}
+function bindStocks(){
+  const q=$('#stk-q'); if(!q) return;
+  const fill=()=>{ $('#stk-rows').innerHTML=stockTrs(); $('#stk-n').textContent=`${stockRows().length} stocks`; openRows(); };
+  const openRows=()=>$$('#stk-rows [data-stock]').forEach(el=>{ const go=()=>{ location.hash='#markets/stock/'+encodeURIComponent(el.dataset.stock); }; el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter') go(); }; });
+  q.oninput=()=>{ STK.q=q.value; fill(); }; q.onkeydown=e=>{ if(e.key==='Enter'){ const r=stockRows()[0]; if(r) location.hash='#markets/stock/'+encodeURIComponent(r.symbol); } };
+  $('#stk-sec').onchange=e=>{ STK.sec=e.target.value; fill(); }; $('#stk-read').onchange=e=>{ STK.read=e.target.value; fill(); };
+  $$('[data-stksort]').forEach(b=>b.onclick=()=>{ const k=b.dataset.stksort; if(STK.by===k) STK.dir*=-1; else{ STK.by=k; STK.dir=k==='symbol'||k==='sector'?1:-1; } paint(); });
+}
 async function markets(){
   const sub=location.hash.slice(1).split('/');
   if(sub[1]==='sector'&&sub[2]) return sectorView(decodeURIComponent(sub[2]));
   if(sub[1]==='stock'&&sub[2]) return await stockView(decodeURIComponent(sub[2]));
   if(sub[1]==='swing') return await swingView();
+  if(MPAGE[sub[1]]) return await marketPage(sub[1]);
   if(sub[1]==='strategies') return window.stratView?await window.stratView():`<div class="empty">The strategies page did not load. Reload the page.</div>`;
   if(sub[1]==='backtest') return window.btView?await window.btView():`<div class="empty">The backtest page did not load. Reload the page.</div>`;
   const p=D.pulse; if(!p) return `<div class="empty">Market data is not published yet.</div>`;
-  const rows=(p.stock_oi?.rows||[]).filter(r=>fin(r.price_chg_pct)); const s=p.sectors;
-  const J=[['m-mood','Mood'],['m-heat','Sectors'],['m-gex','Index positioning'],['m-pos','Positions'],['m-52','52-week'],['m-move','Gainers & losers'],['m-flow','Money flow'],['m-ob','Order blocks']];
-  const gexHtml=await positioning();
-  return `<div class="hero slim"><p class="eyebrow">Markets · session ${esc(day(p.session))}${p.generated?' · updated '+esc(hhmm(p.generated))+' IST':''}</p><h1>How the market is doing</h1>
-    <p class="muted">The whole market at a glance, from the F&amp;O stocks and NSE's published numbers. Hover over or tap any chart for details.</p>
-    <div class="actions"><a class="btn primary" href="ml/smart.html">Smart Money: every F&amp;O stock, live →</a><a class="btn" href="#markets/strategies">Strategies: all 50, scored daily →</a><a class="btn" href="#markets/swing">Swing Lab: rules tested on futures →</a><a class="btn" href="#markets/backtest">Backtest your own rule →</a></div>
-    <nav class="choices" aria-label="Sections">${J.map(([id,l])=>`<a class="chip" href="#markets" data-jump="${id}">${l}</a>`).join('')}</nav></div>
-    <h2 class="sec" id="m-mood">1 · Mood</h2>${glance(p)}
-    <h2 class="sec" id="m-heat">2 · Sectors today</h2>${sectorBars(s)}
-    <h2 class="sec" id="m-gex">3 · Index positioning</h2>${gexHtml}
-    <h2 class="sec" id="m-pos">4 · Who is building positions</h2>${positions(p.stock_oi,rows)}${oiTable(p.stock_oi)}
-    <h2 class="sec" id="m-52">5 · 52-week highs and lows</h2><div class="grid2">${card52(rows,'hi')}${card52(rows,'lo')}</div>
-    <h2 class="sec" id="m-move">6 · Gainers and losers</h2><div class="grid2">${movers(rows,'price_chg_pct',1,'Top gainers','% change from yesterday’s close')}${movers(rows,'price_chg_pct',-1,'Top losers','% change from yesterday’s close')}</div>
-    <h2 class="sec" id="m-flow">7 · Money flow</h2>${flows(p)}
-    <h2 class="sec" id="m-ob">8 · Order blocks <small class="muted">· 24 most active stocks</small></h2>${orderBlocks(p.order_blocks)}
-    <p class="muted small">Nearest-month stock futures and NSE cash-market data. The 52-week range comes from NSE's daily files and is not adjusted for splits or bonuses. For information only; not a recommendation.</p>`;
+  return `<div class="hero slim"><p class="eyebrow">${esc(day(p.session))}${p.generated?' · updated '+esc(hhmm(p.generated))+' IST':''}</p><h1>Market overview</h1>
+    <p class="muted">How the market feels right now, and where to look next.</p></div>
+    ${glance(p)}${await marketTiles(p)}
+    <div class="card cta"><div><b>Smart Money</b><p class="muted">Every F&amp;O stock on one live screen, with replay of past days.</p></div><a class="btn" href="ml/smart.html">Open Smart Money</a></div>
+    <p class="muted small">Nearest-month stock futures and NSE cash-market data. For information only; not a recommendation.</p>`;
 }
 
 /* ---------------------------------------------------------------- REPLAY (recorded events, not a simulation) */
@@ -1079,7 +1124,6 @@ function stopReplay(){ const R=S.replay; if(R&&R.timer){ clearInterval(R.timer);
 
 /* ---------------------------------------------------------------- TRADES */
 async function trades(){
-  await tmIndex();
   const rows=[];
   for(const u of ['NIFTY','BANKNIFTY','SENSEX']){
     const w=wf(`oa-${u}`);
@@ -1099,8 +1143,6 @@ async function trades(){
       <div class="pnl ${cls(p)}">${srs(p)}<small>${o?'open, paper':'after costs'}</small></div>
       <a class="link" href="#replay/${encodeURIComponent(x.run)}/${x.wf}">Replay →</a></article>`;};
   return `<div class="hero slim"><h1>Trades</h1><p class="muted">Every paper trade the bots took, with what it bets on in plain words.</p></div>
-    ${tmSection()}
-    ${tmExplorer()}
     <h2 class="sec">Open now</h2>${open.length?open.map(card).join(''):'<p class="muted">No open positions.</p>'}
     <h2 class="sec">Recent</h2>${rows.filter(x=>!open.includes(x)).map(card).join('')||'<p class="muted">No closed trades in the published window yet.</p>'}
     ${old.length?`<h2 class="sec">Options paper book (same rules, longer history)</h2><div class="table"><table><thead><tr><th>Date</th><th>Index</th><th>Strategy</th><th>Book</th><th>Exit</th><th>Result</th></tr></thead><tbody>${
@@ -1299,8 +1341,8 @@ function learn(){
 
 /* ---------------------------------------------------------------- LAB (everything advanced, in the current site) */
 function lab(){
-  return `<div class="hero slim"><h1>Lab</h1><p class="muted">Every advanced tool and experiment. Each one opens here, in this theme.</p></div>
-    ${LAB.map(([g,xs])=>`<h2 class="sec">${esc(g)}</h2><div class="grid3">${xs.map(([id,t,d])=>`<a class="card linkcard" href="${id==='agentdesk'?'#agentdesk':'#lab/'+id}"><h3>${esc(t)} →</h3><p class="muted">${esc(d)}</p></a>`).join('')}</div>`).join('')}
+  return `<div class="hero slim"><h1>All pages</h1><p class="muted">Everything on this site, grouped by what you want to do.</p></div>
+    <div class="dirs">${window.NAV.directory()}</div>
     <article class="card"><h3>All paper experiments</h3><p class="muted">Kept running for research; only two are featured on the Track record page.</p>
     <ul class="plain"><li>Options bot (agents) and the original paper book — <b>featured</b></li><li>NIFTY breakout confirmation test — <b>featured</b></li>
       <li>Stock futures, Intraday and Swing — collecting evidence</li><li>NIFTY opening spread v1 — break-even so far</li>
@@ -1313,6 +1355,7 @@ function bind(){
   $$('[data-jump]').forEach(a=>a.onclick=e=>{ e.preventDefault(); const t=document.getElementById(a.dataset.jump); if(t) t.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'}); });
   $$('.dvr[data-sector]').forEach(el=>{ const go=()=>{ location.hash='#markets/sector/'+encodeURIComponent(el.dataset.sector); };
     el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } }; });
+  bindStocks();
   if(window.btBind) window.btBind();
   if(window.stratBind) window.stratBind();
   $$('[data-swside]').forEach(b=>b.onclick=()=>{ S.swingSide=b.dataset.swside; paint(); });
@@ -1349,7 +1392,7 @@ function bind(){
 function resetReplay(){ const R=S.replay; if(!R) return; stopReplay(); R.i=0; $$('.step').forEach(x=>{x.classList.remove('done','now'); const em=$('em',x); if(em) em.textContent='';}); $('#narr').textContent=`Press play to watch ${R.tl.length} recorded steps.`; }
 
 /* ---------------------------------------------------------------- start */
-async function tick(){ await load(); if(!['replay','desk','labframe'].includes(S.tab)&&!/^#markets\/(backtest|strategies)/.test(location.hash)) await paint(); else paintStatus(); }   // the backtest form and the strategies list are not repainted under the visitor's fingers
+async function tick(){ await load(); if(!document.activeElement?.closest?.('#view input,#view select')&&!['replay','desk','labframe'].includes(S.tab)&&!/^#markets\/(backtest|strategies)/.test(location.hash)) await paint(); else paintStatus(); }   // the backtest form and the strategies list are not repainted under the visitor's fingers
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) tick(); });
 (async()=>{ await load(); route(); setInterval(()=>{ if(!document.hidden) tick(); },30000); setInterval(paintStatus,15000); })();
 window.NDNEXT={S,get D(){return D;}};
