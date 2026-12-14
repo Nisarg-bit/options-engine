@@ -20,14 +20,15 @@
   }
 
   function row(r, s) {
-    const [t, c] = STATE[r.state] || ['', ''], a = r.all, n = r.new;
+    /* Firebase does not store empty values: last5 comes back as an object, or not at all, when a day had no trade */
+    const [t, c] = STATE[r.state] || ['', ''], a = r.all || {}, n = r.new || {};
     const cell = (l, v, k = '') => `<div><span>${l}</span><b class="${k}">${v}</b></div>`;
     return `<details class="st card" data-st="${esc(r.id)}" ${open.has(r.id) ? 'open' : ''}><summary><span class="st-n"><b>${esc(r.name)}</b><small class="muted">${r.id === 'OR' ? 'Our own rule' : r.id[0] === 'W' ? 'Found online' : 'No. ' + esc(r.id)}</small></span>
       <span class="st-v ${cls(a.net)}">${srs(a.net)}</span><span class="pill ${c}">${t}</span></summary>
       <p><b>Gets in:</b> ${esc(r.enter)}</p><p><b>Gets out:</b> ${esc(r.exit)}</p>${curve(r, s)}
       <div class="kpis">${cell('Days traded', a.days)}${cell('Days won', fin(a.win) ? a.win + '%' : '—')}${cell('Biggest fall', rs(-a.dd))}${cell('Without its 3 best days', srs(a.best3), cls(a.best3))}
         ${cell('First 60% of days', srs(r.first), cls(r.first))}${cell('Last 40% of days', srs(r.second), cls(r.second))}${cell('Since it was added', n.days ? srs(n.net) : 'No trades yet', cls(n.net))}</div>
-      <p class="small muted">Last five sessions: ${r.last5.map((v, i) => `${esc(day(s.last5[i]))} ${v == null ? 'no trade' : srs(v)}`).join(' · ')}</p></details>`;
+      <p class="small muted">Last five sessions: ${s.last5.map((d, i) => [d, r.last5?.[i]]).map(([d, v]) => `${esc(day(d))} ${v == null ? 'no trade' : srs(v)}`).join(' · ')}</p></details>`;
   }
 
   function swing(d, s) {
