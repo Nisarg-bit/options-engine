@@ -118,9 +118,9 @@ function strat(s,v){
 
 /* The Rs 20 lakh paper book (agent step 1) */
 function bookView(pb){
-  const head=`<div class="pl-h2" style="margin-top:26px">Paper book · ₹20 lakh ${info('The agent’s first step. Every trading day at 10:15 IST it takes the top card for NIFTY and BANKNIFTY and logs it in two books. Intraday: closes by 15:15 the same day. Hold: can carry to expiry. Both exit at 50% of max profit or 50% of max loss. Marked on chain mid prices every minute; costs included. No real orders.')}<span class="pl-sp" style="flex:1"></span>
+  const head=`<div class="pl-h2" style="margin-top:26px">Paper book · ₹20 lakh ${info('The agent’s first step. Every trading day from 09:30 IST (once the 15-minute opening range has formed; retried each minute until 15:00) it takes the top card for NIFTY and BANKNIFTY and logs it in two books. Intraday: closes by 15:15 the same day. Hold: can carry to expiry. Both exit at 50% of max profit or 50% of max loss. Marked on chain mid prices every minute; costs included. No real orders.')}<span class="pl-sp" style="flex:1"></span>
     <span class="pl-chips" style="margin:0">${['intraday','hold'].map(k=>`<button data-book="${k}" aria-pressed="${BOOK===k}">${k==='intraday'?'Intraday book':'Hold-to-expiry book'}</button>`).join('')}</span></div>`;
-  if(!pb||!pb.books) return head+empty('The paper book starts with the first 10:15 IST entry after it is deployed.');
+  if(!pb||!pb.books) return head+empty('The paper book starts with the first entry (from 09:30 IST) after it is deployed.');
   const b=pb.books[BOOK]; if(!b) return head+empty('No data for this book yet.');
   const kpi=(l,v,c='')=>`<div class="pl-card pl-tile"><div class="pl-ch">${l}</div><div class="pl-big ${c}" style="font-size:24px">${v}</div></div>`;
   const ret=(b.equity-b.capital)/b.capital;

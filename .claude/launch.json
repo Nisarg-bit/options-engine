@@ -4,8 +4,42 @@
     {
       "name": "site-static",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["-m", "http.server", "8767", "--directory", "firebase/public", "--bind", "127.0.0.1"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8767",
+        "--directory",
+        "firebase/public",
+        "--bind",
+        "127.0.0.1"
+      ],
       "port": 8767,
+      "autoPort": false
+    },
+    {
+      "name": "agents-demo",
+      "runtimeExecutable": ".venv-agents/Scripts/python.exe",
+      "runtimeArgs": [
+        "futures/sf_agents_demo.py",
+        "--serve",
+        "8770"
+      ],
+      "port": 8770,
+      "autoPort": false
+    },
+    {
+      "name": "next-local",
+      "runtimeExecutable": ".venv-agents/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8790",
+        "--directory",
+        "firebase/next",
+        "--bind",
+        "127.0.0.1"
+      ],
+      "port": 8790,
       "autoPort": false
     }
   ]

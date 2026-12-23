@@ -181,7 +181,13 @@ def _rate_ok(ip):
 async def gate(request: Request, call_next):
     ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()
           or (request.client.host if request.client else "?"))
-    if not _rate_ok(ip):
+    # The token bucket exists for unauthenticated scanners. A request that passes
+    # the configured login (the dashboard, which now polls the strategy library
+    # and research views too) is not counted (21 Nov 2026).
+    authed = (PASS and _basic_ok(request.headers.get("authorization"))) or \
+             (TOKEN and secrets.compare_digest(request.query_params.get("k")
+                                               or request.headers.get("x-dash-token", ""), TOKEN))
+    if not authed and not _rate_ok(ip):
         return Response(status_code=429, content="slow down",
                         headers={"Retry-After": "30"})
 
@@ -230,6 +236,40 @@ def cached(key, ttl, fn):
 _parts = {}   # path -> (mtime, size, DataFrame)
 
 
+def _compact(df):
+    """Text columns as categories: same values, about 40% less memory per session.
+
+    Measured 9 Dec 2026 on a full NIFTY session (475,500 rows): 97.5 MB as read,
+    58 MB with categories. `expiry` alone was 19 MB for five distinct values. The
+    publisher holds every part of the live session (and briefly a replayed one),
+    so this is most of its resident memory. Values, equality tests, unique() and
+    sorting are unchanged; every groupby in this package keys on numeric columns.
+    """
+    if df is None:
+        return df
+    for c in df.columns:
+        dt = df[c].dtype
+        if dt == object or str(dt).startswith(("string", "str")):
+            df[c] = df[c].astype("category")
+    return df
+
+
+def drop_old_parts():
+    """Forget cached parts of every session but the newest; returns how many went.
+
+    read_parts keeps the session being read so the nodes of one archive pass can
+    share it, but nothing needs an older session between passes. The publisher
+    calls this from its once-a-minute housekeeping (publisher.release_memory)."""
+    newest = latest_session()
+    if newest is None:
+        return 0
+    keep = os.path.join(BARS, f"date={newest}") + os.sep
+    stale = [k for k in _parts if not k.startswith(keep)]
+    for k in stale:
+        del _parts[k]
+    return len(stale)
+
+
 def read_parts(day, underlying):
     """Concat every Parquet part for one session, re-reading only what changed.
 
@@ -251,7 +291,7 @@ def read_parts(day, underlying):
             frames.append(hit[1])
             continue
         try:
-            df = pd.read_parquet(path)
+            df = _compact(pd.read_parquet(path))
         except Exception:
             if hit:
                 frames.append(hit[1])
@@ -276,7 +316,9 @@ def read_parts(day, underlying):
 
     if not frames:
         return None
-    return pd.concat(frames, ignore_index=True)
+    # Parts whose categories differ concatenate back to plain text; compact again so
+    # callers always see the same dtypes whichever parts were cached.
+    return _compact(pd.concat(frames, ignore_index=True))
 
 
 def sessions():
@@ -1720,6 +1762,7 @@ import pulse_api                                             # noqa: E402
 import options_view_api                                      # noqa: E402
 import paper_book_api                                        # noqa: E402
 import term_api                                              # noqa: E402
+import agentdesk_api                                         # noqa: E402  (read-only Index Agent Desk)
 
 app.include_router(series_api.router)
 app.include_router(daytrade_api.router)
@@ -1727,6 +1770,7 @@ app.include_router(pulse_api.router)
 app.include_router(options_view_api.router)
 app.include_router(paper_book_api.router)
 app.include_router(term_api.router)
+app.include_router(agentdesk_api.router)
 try:                                                         # stock-futures paper system (futures/)
     import sf_api                                            # noqa: E402
     app.include_router(sf_api.make_router())
@@ -1736,13 +1780,25 @@ except ImportError:                                          # not deployed on t
 
 # ---------------------------------------------------------------------- web
 
+# SITE is a copy of firebase/public -- the same page nifty-desk.web.app serves.
+# On this host it finds no Firebase config and runs in API mode, which is where
+# the Stock Futures operator buttons appear (behind DASH_USER / DASH_PASS).
+# Until 20 Nov 2026 this route served web/index.html, a September copy that had
+# none of the newer tabs. web/ is still the fallback when site/ is absent.
+SITE = os.path.join(ROOT, "site")
+
+
 @app.get("/")
 def index():
-    path = os.path.join(WEB, "index.html")
-    if not os.path.exists(path):
-        return JSONResponse({"error": "web/index.html missing"}, status_code=404)
-    return FileResponse(path)
+    for path in (os.path.join(SITE, "index.html"), os.path.join(WEB, "index.html")):
+        if os.path.exists(path):
+            return FileResponse(path, headers={"Cache-Control": "no-cache"})
+    return JSONResponse({"error": "site/index.html missing"}, status_code=404)
 
 
 if os.path.isdir(WEB):
     app.mount("/static", StaticFiles(directory=WEB), name="static")
+# Mounted LAST, so every /api/... route above wins; this only answers the page's
+# own files (/desk.css, /futures.js, /sw.js, ...).
+if os.path.isdir(SITE):
+    app.mount("/", StaticFiles(directory=SITE), name="site")

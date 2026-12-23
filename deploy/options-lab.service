@@ -1,0 +1,29 @@
+[Unit]
+Description=Swing Lab and research notes, every trading evening (Phases 3a, 3b)
+After=network-online.target options-stockdaily.service
+Wants=network-online.target
+
+# lab_nightly.py: adds the day's F&O bhavcopy to the futures history (data/fut_daily), re-runs Market
+# Lab's swing rules long and short on the continuous futures, refreshes the week-old Yahoo/Wikipedia
+# research data (data/research), rebuilds every note, and writes /swing and /research to Firebase.
+# Research only: never touches /live or the paper agents, never places an order.
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu
+EnvironmentFile=-/home/ubuntu/.env
+ExecStart=/home/ubuntu/.venv/bin/python lab_nightly.py
+Nice=15
+MemoryHigh=500M
+MemoryMax=700M
+OOMScoreAdjust=800
+TimeoutStartSec=3600
+ProtectSystem=strict
+ReadWritePaths=/home/ubuntu/data/fut_daily /home/ubuntu/data/research
+PrivateTmp=true
+NoNewPrivileges=true
+Environment=PYTHONDONTWRITEBYTECODE=1 MALLOC_ARENA_MAX=2
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=lab

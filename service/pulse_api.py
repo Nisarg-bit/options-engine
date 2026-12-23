@@ -150,6 +150,64 @@ def _closes_from_tail(paths):
     return out if want <= set(out) else None
 
 
+_daily = {"key": None, "closes": {}}
+
+
+def daily_closes():
+    """{symbol: ([dates], [adjusted closes])} from the Phase 2.1 history (stock_daily.py), oldest
+    first. Read once per change of the file (it changes once an evening), not every pulse."""
+    try:
+        import stock_daily as SD
+        key = os.stat(SD.STORE).st_mtime
+    except Exception:  # noqa: BLE001 -- no history on this box: week/month are left out
+        return {}
+    if _daily["key"] == key:
+        return _daily["closes"]
+    df = SD.load()
+    closes = {s: (g["date"].dt.date.tolist(), g["close"].astype(float).tolist()) for s, g in df.groupby("symbol")}
+    _daily.update(key=key, closes=closes)
+    return closes
+
+
+def stock_period_returns(day, tbl, periods=MP.PERIODS):
+    """{symbol: {"1w": pct, "1m": pct}} for the stocks in today's table. While `day` is not yet in
+    the daily history (the session is live, or the evening job has not run), today's last price
+    stands in for today's close."""
+    closes = daily_closes()
+    out = {}
+    if tbl is None or tbl.empty or not closes:
+        return out
+    for sym in tbl.index:
+        got = closes.get(sym)
+        if not got:
+            continue
+        dates, cl = got
+        if day in dates:
+            series, live = cl[:dates.index(day) + 1], None
+        else:
+            series, live = [c for d, c in zip(dates, cl) if d < day], float(tbl.at[sym, "last"])
+        out[sym] = {p: MP.window_return(series, n, live) for p, n in periods.items()}
+    return out
+
+
+def nifty_period_returns(day, idx, periods=MP.PERIODS):
+    """{"1d", "1w", "1m"} % for NIFTY 50: today's live level against the closes of earlier
+    collected sessions (closes_on, remembered per session)."""
+    n = idx.get("NIFTY") or {}
+    out = {"1d": n.get("chg_pct")}
+    try:
+        import api
+        past = [d for d in api.sessions() if d < day][-(max(periods.values()) + 1):]
+        closes = [closes_on(d).get("NIFTY 50") for d in past]
+        closes = [c for c in closes if c]
+    except Exception:  # noqa: BLE001
+        closes = []
+    live = n.get("last")
+    for p, k in periods.items():
+        out[p] = MP.window_return(closes, k, live) if live else None
+    return out
+
+
 def vix_history():
     """Daily India VIX closes: data/vix_history.csv, extended with each collected
     session's last INDIA VIX bar so the one-year percentile does not go stale
@@ -365,6 +423,10 @@ def api_pulse(day: str = None):
             idx[name]["expiry"] = exps[name]
             idx[name]["range"] = MP.expected_range(idx[name]["last"], vix, dte)
     out["indices"] = idx
+    try:                                    # Phase 2.2: sectors over a week and a month, against NIFTY
+        MP.sector_periods(out["sectors"], stock_period_returns(day, tbl), nifty_period_returns(day, idx))
+    except Exception as e:  # noqa: BLE001 -- the day's sector view stands without it
+        out["sectors"]["periods_error"] = f"{type(e).__name__}: {e}"
     out["vix"] = {"last": vix, "percentile": None if vpct is None else round(vpct * 100),
                   "low_1y": min(hist[-252:]) if hist else None, "high_1y": max(hist[-252:]) if hist else None,
                   "day_move_pct": None if not vix else round(vix / (252 ** 0.5), 2)}

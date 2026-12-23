@@ -32,10 +32,10 @@ def at(d, hh, mm):
     return datetime(2026, 11, d, hh, mm, tzinfo=IST)
 
 
-def test_entry_at_1015_in_both_books_and_skip_logged():
+def test_entry_at_0930_in_both_books_and_skip_logged():
     st = PB.empty_state()
-    assert PB.step(st, at(11, 10, 0), views(), Px(), TRADING) == []           # too early
-    ev = PB.step(st, at(11, 10, 15), views(), Px(), TRADING)
+    assert PB.step(st, at(11, 9, 29), views(), Px(), TRADING) == []           # too early: opening range forming
+    ev = PB.step(st, at(11, 9, 30), views(), Px(), TRADING)
     assert len(st["trades"]) == 2 and {t["book"] for t in st["trades"]} == {"intraday", "hold"}
     t = st["trades"][0]
     assert t["lots"] == 5 and t["target_rs"] == 10000 and t["stop_rs"] == -5000 and t["costs_rs"] == 500

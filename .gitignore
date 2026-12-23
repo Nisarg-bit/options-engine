@@ -2,6 +2,7 @@
 *.parquet
 __pycache__/
 .venv/
+.venv-agents/
 data_replay/
 .firebase-service-account.json
 *-firebase-adminsdk-*.json
@@ -33,6 +34,7 @@ Claude outputs/
 *.pem
 *.key
 .env.*
+!.env.example
 .kite_token*
 # Daily instrument dumps are regenerated every morning
 data/instruments/
