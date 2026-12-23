@@ -30,7 +30,10 @@ main publisher's 5-second ticker. Reads data, writes only to Firebase. Never pla
     python ml_tape.py --once --out t.json  build once from the newest session, write to a file
     python ml_tape.py --once --out t.json --day 2026-12-08 --no-quotes
 """
+import ctypes
+import gc
 import glob
+import itertools
 import json
 import os
 import sys
@@ -261,6 +264,27 @@ def chart_bars(m1):
     return out
 
 
+class Bars:
+    """One stock's chart bars for one session, as arrays: same content as chart_bars()'s dict, about 40
+    bytes a bar instead of several hundred. Five sessions of every stock are some 400,000 bars, and as
+    dicts of lists they were most of this process's memory. Never changed once made, so the same object
+    can stand for "what is held" and "what was written"."""
+    __slots__ = ("minutes", "prices", "volume")
+
+    def __init__(self, bars):
+        self.minutes = np.array([int(m) for m in bars], dtype=np.int16)
+        self.prices = np.array([[np.nan if x is None else x for x in b[:4]] for b in bars.values()],
+                               dtype=np.float64).reshape(-1, 4)
+        self.volume = np.array([b[4] for b in bars.values()], dtype=np.int64)
+
+    def dict(self):
+        return {str(m): [None if x != x else x for x in p] + [v]
+                for m, p, v in zip(self.minutes.tolist(), self.prices.tolist(), self.volume.tolist())}
+
+    def items(self):
+        return self.dict().items()
+
+
 def market_status(now=None, day=None):
     now = now or datetime.now(IST)
     if day is not None and day != now.date():
@@ -279,8 +303,9 @@ class Tape:
     def __init__(self):
         self.parts = Parts()
         self.tree = None
-        self.charts = {}              # key -> {day: {minute: bar}}
-        self.written = {}             # flat path -> value
+        self.charts = {}              # key -> {day: Bars}
+        self.written = {}             # flat path -> value, for the tape itself
+        self.written_charts = {}      # key -> {day: Bars}, the chart sessions as last written
         self.day = None
         self.levels, self.sectors, self.stocks, self.expiries = {}, {}, {}, {}
         self.index_prev = {}          # name -> (prev close, daily frame)
@@ -310,12 +335,13 @@ class Tape:
             days = sorted(d for d in self.charts.get(name, {}) if d < str(day))
             if not days:
                 continue
-            bars = list(self.charts[name][days[-1]].values())
+            held = self.charts[name][days[-1]].dict()
+            bars = list(held.values())
             if not bars:
                 continue
             idx = pd.DatetimeIndex([pd.Timestamp(f"{days[-1]} 15:30", tz="Asia/Kolkata").tz_convert("UTC")])
             d1 = pd.DataFrame({"high": [max(b[1] for b in bars)], "low": [min(b[2] for b in bars)],
-                               "close": [self.charts[name][days[-1]][max(self.charts[name][days[-1]], key=int)][3]]}, index=idx)
+                               "close": [held[max(held, key=int)][3]]}, index=idx)
             # read() wants at least two daily rows and takes the LAST one before today. The filler goes a day
             # EARLIER, so it can never be the one taken, whatever the gap to today (weekends, holidays).
             filler = pd.DataFrame({"high": [np.nan], "low": [np.nan], "close": [np.nan]}, index=idx - pd.Timedelta(days=1))
@@ -325,12 +351,12 @@ class Tape:
     def _chart_day(self, day):
         eq = self.parts.read(STOCKS, day, "EQ")
         for sym, g in (eq.groupby("underlying") if not eq.empty else []):
-            self.charts.setdefault(key(sym), {})[str(day)] = chart_bars(minute_frame(g))
+            self.charts.setdefault(key(sym), {})[str(day)] = Bars(chart_bars(minute_frame(g)))
         ix = self.parts.read(BARS, day, "INDEX")
         for ts, name in INDICES.items():
             g = ix[ix["tradingsymbol"] == ts] if not ix.empty else ix
             if len(g):
-                self.charts.setdefault(name, {})[str(day)] = chart_bars(minute_frame(g))
+                self.charts.setdefault(name, {})[str(day)] = Bars(chart_bars(minute_frame(g)))
 
     # -- every SLOW_S
     def build(self, day, now=None):
@@ -350,7 +376,7 @@ class Tape:
                 continue
             last_m = max(last_m, session_minute(m1.index[-1]))
             rows[k], paths[k], bars[k] = row, p, b
-            self.charts.setdefault(k, {})[str(day)] = chart_bars(m1)
+            self.charts.setdefault(k, {})[str(day)] = Bars(chart_bars(m1))
         idx = {}
         for ts, name in INDICES.items():
             g = ix[ix["tradingsymbol"] == ts] if not ix.empty else ix
@@ -363,7 +389,7 @@ class Tape:
             if row is None:
                 continue
             idx[name], paths[name], bars[name] = row, p, b
-            self.charts.setdefault(name, {})[str(day)] = chart_bars(m1)
+            self.charts.setdefault(name, {})[str(day)] = Bars(chart_bars(m1))
         now_m = min(last_m, 375)
         for k, row in rows.items():
             row["trail"] = trail_of(paths[k], now_m)
@@ -546,10 +572,6 @@ def flatten(tree):
     return out
 
 
-def flatten_charts(charts):
-    return {f"bars1m/{k}/{d}/{m}": bar for k, days in charts.items() for d, mins in days.items() for m, bar in mins.items()}
-
-
 def diff(old, new):
     """The multi-path update that turns `old` into `new`: changed leaves, and None for removed ones."""
     up = {p: v for p, v in new.items() if old.get(p) != v}
@@ -559,16 +581,20 @@ def diff(old, new):
     return up
 
 
-def collapse_deletes(up, new):
-    """A chart session that aged out is ~375 removed leaves per stock: delete its day node once instead."""
-    gone_days = {"/".join(p.split("/")[:3]) for p, v in up.items() if v is None and p.startswith("bars1m/")}
-    live_days = {"/".join(p.split("/")[:3]) for p in new if p.startswith("bars1m/")}
-    dead = gone_days - live_days
-    if not dead:
-        return up
-    out = {p: v for p, v in up.items() if not (v is None and "/".join(p.split("/")[:3]) in dead)}
-    out.update({d: None for d in dead})
-    return out
+def chart_changes(old, new):
+    """The chart leaves that turn `old` into `new`, one at a time so a first write never holds them all.
+    A session that aged out is one delete of its day node, not ~375 removed leaves per stock."""
+    for k, days in new.items():
+        for d, bars in days.items():
+            was = old.get(k, {}).get(d)
+            if was is bars:
+                continue
+            for m, v in diff(was.dict() if was else {}, bars.dict()).items():
+                yield f"bars1m/{k}/{d}/{m}", v
+    for k, days in old.items():
+        for d in days:
+            if d not in new.get(k, {}):
+                yield f"bars1m/{k}/{d}", None
 
 
 def prune_remote(tape, dry=False):
@@ -612,22 +638,30 @@ def db():
 
 def publish(tape, charts_too=True, dry=False):
     new = flatten(tape.tree or {})
+    moved = diff(tape.written, new).items()
     if charts_too:
-        new.update(flatten_charts(tape.charts))
-    else:                                                # keep the chart leaves we already wrote
-        new.update({p: v for p, v in tape.written.items() if p.startswith("bars1m/")})
-    up = diff(tape.written, new)
-    if not up:
-        return 0, 0
-    up = collapse_deletes(up, new)
-    body = {p: (None if v is None else clean(v)) for p, v in up.items()}
-    if not dry:
-        ref = db().reference(NODE)
-        items = list(body.items())
-        for i in range(0, len(items), 5000):            # big first write in slices, not one 5 MB request
-            ref.update(dict(items[i:i + 5000]))
-    tape.written = new
-    return len(up), len(json.dumps(body, default=str))
+        moved = itertools.chain(moved, chart_changes(tape.written_charts, tape.charts))
+    moved, n, size = iter(moved), 0, 0
+    while part := dict(itertools.islice(moved, 5000)):
+        body = {p: (None if v is None else clean(v)) for p, v in part.items()}     # slices, not one 5 MB request
+        if not dry:
+            db().reference(NODE).update(body)
+        n += len(body)
+        size += len(json.dumps(body, default=str))
+    if n:
+        tape.written = new
+        if charts_too:
+            tape.written_charts = {k: dict(days) for k, days in tape.charts.items()}
+    return n, size
+
+
+def release_memory():
+    """Hand the memory a slow pass freed back to the system (glibc keeps it otherwise; see publisher.py)."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):                    # not glibc (Windows, macOS): nothing to do
+        pass
 
 
 # ----------------------------------------------------------------------------- quotes
@@ -661,7 +695,7 @@ def run_once(day=None, quotes=True, out=None):
             print(f"quotes skipped: {e}", flush=True)
     end = datetime.combine(day, datetime.min.time(), IST).replace(hour=15, minute=30)
     t.build(day, now=min(datetime.now(IST), end) if day == datetime.now(IST).date() else end)
-    tree = {"tape": t.tree, "bars1m": t.charts}
+    tree = {"tape": t.tree, "bars1m": {k: {d: b.dict() for d, b in days.items()} for k, days in t.charts.items()}}
     if out:
         with open(out, "w") as f:
             json.dump(clean(tree), f, separators=(",", ":"), default=str)
@@ -713,6 +747,7 @@ def main():
                     k = prune_remote(tape)
                     if k:
                         print(f"pruned {k} old chart session(s) from Firebase", flush=True)
+                release_memory()
             if live and tape.tree and time.time() - last_fast >= FAST_S:
                 last_fast = time.time()
                 try:

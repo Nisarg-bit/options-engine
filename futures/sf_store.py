@@ -74,6 +74,7 @@ class Store:
     def __init__(self, path):
         self.path = path
         self._local = threading.local()
+        self._handled = {}              # (consumer, types) -> every event up to this seq is dealt with
         self.con().executescript(DDL)
 
     # ------------------------------------------------------------ plumbing
@@ -134,11 +135,23 @@ class Store:
         return eid
 
     def pending(self, consumer, types, limit=200):
+        """Events this consumer still has to handle, oldest first.
+
+        Looks only past the point already dealt with. Every agent asks this about once a second, and
+        checking the whole history each time (70,000 events by 22 Dec 2026, in several databases) kept the
+        server's disk at its limit. The mark lives in memory, so a restart checks the full history once.
+        `newest` is read BEFORE the search: an event added in between has a higher seq and is found next time."""
+        key = (consumer, tuple(types))
+        done = self._handled.get(key, 0)
+        newest = self.q1("SELECT MAX(seq) n FROM events")["n"] or 0
+        if newest <= done:
+            return []
         ph = ",".join("?" * len(types))
-        rows = self.q(f"""SELECT e.* FROM events e WHERE e.type IN ({ph})
+        rows = self.q(f"""SELECT e.* FROM events e WHERE e.type IN ({ph}) AND e.seq > ?
                           AND NOT EXISTS (SELECT 1 FROM consumed k WHERE k.consumer=? AND k.event_id=e.event_id)
                           AND COALESCE((SELECT attempts FROM failures f WHERE f.consumer=? AND f.event_id=e.event_id),0) < ?
-                          ORDER BY e.seq LIMIT ?""", *types, consumer, consumer, MAX_ATTEMPTS, limit)
+                          ORDER BY e.seq LIMIT ?""", *types, done, consumer, consumer, MAX_ATTEMPTS, limit)
+        self._handled[key] = rows[0]["seq"] - 1 if rows else newest
         for r in rows:
             r["payload"] = json.loads(r["payload"])
         return rows

@@ -15,6 +15,7 @@ is visible. Bars are not quotes; fills from them are labelled with the model.
 
 Costs are estimates from config (see shared.costs) and are stored per fill.
 """
+import re
 from datetime import timedelta
 
 from sf_core import BUY, SELL, CLOSE, OPEN, round_to_tick, iso, parse_ts
@@ -114,7 +115,9 @@ class PaperBroker:
                 if remaining <= 0:
                     ok, why, px = False, "displayed size below one fill granule", None
         if px is None:
-            if body.get("last_block") != why:
+            # A stale quote's reason carries its age, which grows every second: compare without it, or an
+            # order that cannot fill after the close writes a new event on every pass until morning.
+            if _same_block(body.get("last_block")) != _same_block(why):
                 with st.tx() as c:
                     body["last_block"] = why
                     self._save(c, o, body, o["status"], o["filled_qty"], now)
@@ -208,6 +211,10 @@ class PaperBroker:
                     mode=o["body"]["mode"], trade_id=o["trade_id"], direction=o["direction"],
                     instrument_id=o["instrument_id"], config_version=o["body"]["config_version"],
                     event_id=f"cancel:{o['client_order_id']}")
+
+
+def _same_block(why):
+    return re.sub(r"\d+s old", "old", why) if why else why
 
 
 def _j(x):

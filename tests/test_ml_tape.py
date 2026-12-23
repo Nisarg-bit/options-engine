@@ -118,7 +118,7 @@ def test_publish_writes_only_what_moved(root):
     assert n1 > 100
     assert T.publish(t, dry=True) == (0, 0)
     t.tree["rows"].pop("BBB")
-    up = T.diff(t.written, T.flatten(t.tree) | {p: v for p, v in t.written.items() if p.startswith("bars1m/")})
+    up = T.diff(t.written, T.flatten(t.tree))
     assert up and all(v is None for p, v in up.items() if "/BBB/" in p)
 
 
@@ -154,8 +154,7 @@ def test_an_aged_out_session_is_one_delete_per_stock(root, monkeypatch):
     T.publish(t, dry=True)
     monkeypatch.setattr(T, "KEEP_SESSIONS", 1)
     t.build(MON)
-    up = T.collapse_deletes(T.diff(t.written, T.flatten(t.tree) | T.flatten_charts(t.charts)),
-                            T.flatten(t.tree) | T.flatten_charts(t.charts))
+    up = dict(T.chart_changes(t.written_charts, t.charts))
     gone = {p for p, v in up.items() if v is None}
     assert gone == {f"bars1m/{k}/{FRI}" for k in ("AAA", "BBB", "M&M", "NIFTY")}
 
@@ -204,3 +203,32 @@ def test_pack_read_keeps_every_field_the_tile_shows():
           "ob": {"dir": 1, "lo": 99.0, "hi": 100.0, "time": 1796630000, "tested": True}, "fvg": None}
     assert T.pack_read(rd) == [["CHoCH", "bull", "11:20"], [1, 99.0, 100.0, 1796630000, 1], 0]
     assert T.pack_read({"struct": None, "ob": None, "fvg": None}) == [0, 0, 0]
+
+
+# ----------------------------------------------------------------------------- compact chart bars
+def test_compact_bars_give_back_exactly_what_went_in():
+    bars = {"-3": [1.1, 2.25, 0.07, 1.0, 0], "0": [None, 101.35, 99.99, 100.0, 9_876_543_210], "375": [5.0, 5.0, 5.0, 5.0, 7]}
+    assert T.Bars(bars).dict() == bars
+    assert T.Bars({}).dict() == {}
+    assert json.dumps(T.Bars(bars).dict()) == json.dumps(bars)
+
+
+def test_a_new_minute_writes_only_its_own_chart_bars(root):
+    t = built(root)
+    T.publish(t, dry=True)
+    was = t.charts["AAA"][str(MON)].dict()
+    t.charts["AAA"][str(MON)] = T.Bars({**was, "199": [1.0, 2.0, 0.5, 1.5, 10], "200": [1.0, 2.0, 0.5, 1.5, 10]})
+    assert set(dict(T.chart_changes(t.written_charts, t.charts))) == {f"bars1m/AAA/{MON}/199", f"bars1m/AAA/{MON}/200"}
+
+
+def test_a_failed_write_is_tried_again_in_full(root, monkeypatch):
+    t = built(root)
+    want, _ = T.publish(built(root), dry=True)
+
+    class Down:
+        def reference(self, path):
+            raise ConnectionError("no network")
+    monkeypatch.setattr(T, "db", lambda: Down())
+    with pytest.raises(ConnectionError):
+        T.publish(t)
+    assert T.publish(t, dry=True)[0] == want
