@@ -1,6 +1,6 @@
-# Nifty Desk Next
+# Nifty Desk website
 
-A simpler, separate version of the site, built for clarity. It is not deployed. The current site (`firebase/public`) is untouched, and the hosting config only serves `public`, so a normal deploy never publishes this folder.
+The live site. Firebase Hosting serves this folder. The previous site is kept in `firebase/public`, and its sections still open here through `lab/`. The menus and the list of every page are in `nav.js`.
 
 ## What it is
 
