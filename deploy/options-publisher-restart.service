@@ -1,0 +1,6 @@
+[Unit]
+Description=Daily publisher restart (clears its slow memory growth before the open)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart options-publisher.service

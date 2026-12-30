@@ -1,0 +1,35 @@
+[Unit]
+Description=Stock-futures Time Machine: replay odds for the agents' candidates (advisory, paper only; never places or blocks an order)
+After=network-online.target options-futures.service
+
+# sf_timemachine.py live: reads today's CandidatesRanked events from
+# data/futures/futures.db READ-ONLY, replays each new candidate 10,000 times from
+# the stock's own Kite 5-minute history (cached in data/futures/tm_cache, one
+# historical call per stock per day) plus today's collector bars, and writes
+# data/futures/timemachine.json (publisher.py -> /live/timemachine). Every ~12 minutes it also
+# sweeps every stock future + NIFTY / BANKNIFTY / SENSEX into data/futures/tm_all
+# (publisher.py -> /timemachine/index and /timemachine/sym/<SYM>). The first sweep of a
+# day makes ~220 Kite historical calls, paced under the API limit; later ones use the cache.
+# OOMScoreAdjust=900: on this 2 GB box this job is the first to go, never the agents.
+# It runs outside the agents' process, so a slow or failed pass never delays an
+# entry or an exit. Outside 09:30-15:30 IST on a weekday it exits at once.
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu
+EnvironmentFile=-/home/ubuntu/.env
+ExecStart=/home/ubuntu/.venv/bin/python sf_timemachine.py live
+Nice=15
+MemoryHigh=250M
+MemoryMax=350M
+OOMScoreAdjust=900
+TimeoutStartSec=900
+ProtectSystem=strict
+ReadWritePaths=/home/ubuntu/data/futures
+PrivateTmp=true
+NoNewPrivileges=true
+Environment=PYTHONDONTWRITEBYTECODE=1 MALLOC_ARENA_MAX=2
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=timemachine

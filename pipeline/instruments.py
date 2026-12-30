@@ -61,7 +61,7 @@ OUT_DIR = "data/instruments"
 # STOCKS (added 11 Nov 2026, for the website's market pages)
 #
 # Every F&O stock: its NSE cash share (price, volume) and its nearest-month
-# future (price, OI). Roughly 200 names, so about 400 tokens on top of the
+# future (price, OI); on expiry day, next month's (see choose_stocks). Roughly 200 names, so about 400 tokens on top of the
 # option chains. Strictly optional: anything that goes wrong here prints a
 # warning and the option universe is written exactly as before -- collecting
 # the chains is this box's first job and the stock layer must never cost it.
@@ -111,13 +111,20 @@ def choose_stocks(nfo_rows, nse_rows, today):
     The F&O list decides WHICH stocks: anything with a live stock future. The
     cash token is looked up in the NSE equity list under the same symbol; a
     stock whose symbol does not match there is skipped rather than guessed.
+
+    On expiry day the expiring contract is skipped and next month's is taken
+    (added 25 Nov 2026). Only one future per stock is collected, and the
+    expiring one cannot be traded that day: the stock-futures intraday rule
+    needs at least 1 day to expiry, so on 23 Nov every verified candidate was
+    refused with "no eligible contract". Next month is also where the day's
+    open interest moves as positions roll.
     """
     near = {}
     for i in nfo_rows:
         if i.get("instrument_type") != "FUT" or i.get("name") in INDEX_FUT_NAMES:
             continue
         e = _as_date(i["expiry"])
-        if e < today:
+        if e <= today:
             continue
         n = i["name"]
         if n not in near or e < _as_date(near[n]["expiry"]):

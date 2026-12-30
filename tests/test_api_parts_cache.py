@@ -64,6 +64,28 @@ def test_only_the_newest_and_the_requested_session_are_held(bars):
     assert held == {DAYS[1], DAYS[-1]}
 
 
+def test_drop_old_parts_keeps_only_the_newest(bars):
+    A.read_parts(DAYS[-1], "NIFTY")
+    A.read_parts(DAYS[0], "INDEX")
+    assert A.drop_old_parts() == 3                           # the three parts of DAYS[0]
+    assert {k.split("date=")[1][:10] for k in A._parts} == {DAYS[-1]}
+
+
+def test_text_columns_come_back_as_categories_with_the_same_values(bars):
+    root, reads = bars
+    d = DAYS[-1]
+    for k, exp in enumerate(["2026-11-25", "2026-11-25", "2026-12-02"]):     # differing categories per part
+        _part(str(root / f"date={d}" / "underlying=BANKNIFTY" / f"part-{k:05d}.parquet"),
+              {"instrument_token": [7, 8], "ts": [pd.Timestamp(f"{d} 09:1{5 + k}")] * 2,
+               "expiry": [exp, "2026-12-30"], "opt_type": ["CE", "PE"], "close": [1.0 + k, 2.0]})
+    df = A.read_parts(d, "BANKNIFTY")
+    assert str(df["expiry"].dtype) == "category" and str(df["opt_type"].dtype) == "category"
+    assert sorted(df["expiry"].unique()) == ["2026-11-25", "2026-12-02", "2026-12-30"]
+    assert int((df["expiry"] == "2026-11-25").sum()) == 2
+    assert df.groupby("instrument_token")["close"].last().to_dict() == {7: 3.0, 8: 2.0}
+    assert df["close"].dtype == float                        # numbers untouched
+
+
 def test_session_moves_values(bars):
     moves = A.session_moves(23020.0, lookback=3)
     assert moves == [10.0, 10.0, 10.0, 10.0]                 # last - first, NIFTY series only

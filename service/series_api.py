@@ -107,6 +107,19 @@ def by_minute_cached(day, underlying, expiry):
     return bm, None
 
 
+def drop_minute_cache():
+    """Forget every cached by_minute; returns how many went.
+
+    Measured 10 Dec 2026 on a full session: _bm_cache held 369 MB (six entries) between
+    publisher passes. In market hours the collector writes a part every minute, so the
+    signature changes and the next pass rebuilds anyway; the cache only pays off between
+    the series and buildup nodes of ONE pass. publisher.release_memory() calls this after
+    each pass, so the memory is freed instead of sitting there until the 08:30 restart."""
+    n = len(_bm_cache)
+    _bm_cache.clear()
+    return n
+
+
 def jnum(v, nd=4):
     """A JSON-safe number, or the word for the kind of nothing it is.
 

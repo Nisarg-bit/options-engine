@@ -1,0 +1,28 @@
+[Unit]
+Description=Score every strategy on the day's recorded option quotes (Strategies page)
+After=network-online.target
+Wants=network-online.target
+
+# strategies_nightly.py: reads the collector's 1-minute bars, replays the 40 option rules on the last
+# 25 sessions, adds the day to data/strategies/ledger.json and publishes /strategies. Research only:
+# it never touches the paper book and never places an order.
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu
+EnvironmentFile=-/home/ubuntu/.env
+ExecStart=/home/ubuntu/.venv/bin/python strategies_nightly.py
+Nice=15
+MemoryHigh=450M
+MemoryMax=600M
+OOMScoreAdjust=800
+TimeoutStartSec=2400
+ProtectSystem=strict
+ReadWritePaths=/home/ubuntu/data/strategies
+PrivateTmp=true
+NoNewPrivileges=true
+Environment=PYTHONDONTWRITEBYTECODE=1 MALLOC_ARENA_MAX=2
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=strategies

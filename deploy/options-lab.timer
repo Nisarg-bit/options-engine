@@ -1,0 +1,11 @@
+[Unit]
+Description=Swing Lab and research notes, every trading evening (22:00 IST)
+
+# After the evening bhavcopy jobs (20:30 / 20:40) and the replay archive (21:15); NSE's F&O
+# bhavcopy is out by then. Persistent: a missed evening runs at the next boot.
+[Timer]
+OnCalendar=Mon-Fri *-*-* 16:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=Restart the publisher every trading morning, 45 min before the open
+
+[Timer]
+# 03:00 UTC = 08:30 IST. Server clock is UTC.
+# Why: on 1 Dec 2026 the publisher had run for 7 days and grown to ~900 MB of
+# the server's 1.8 GB. At the open the box ran out of memory, the site froze at
+# 09:25 and the live signal timed out. A fresh process uses well under half that.
+# 08:30 gives its ~90 s first pass time to finish before the collector restart
+# at 08:45 (options-restart.timer), so the two never warm up at once.
+OnCalendar=Mon-Fri *-*-* 03:00:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

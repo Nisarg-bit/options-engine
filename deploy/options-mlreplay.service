@@ -1,0 +1,28 @@
+[Unit]
+Description=Smart Money replay archive: save the day's tape to /replay (Phase 2.3)
+After=network-online.target
+Wants=network-online.target
+
+# ml_tape.py --archive: rebuilds the finished session from the collector's 1-minute bars and
+# writes one compact copy to /replay/stocks/<day> (keeps the last 60 sessions), for the Smart
+# Money page's Replay bar. Its own short-lived process; the live tape (options-mltape) is not
+# touched. Reads data, writes only to Firebase, never places an order.
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu
+EnvironmentFile=-/home/ubuntu/.env
+ExecStart=/home/ubuntu/.venv/bin/python ml_tape.py --archive
+Nice=15
+MemoryHigh=400M
+MemoryMax=550M
+OOMScoreAdjust=800
+TimeoutStartSec=3600
+ProtectSystem=strict
+PrivateTmp=true
+NoNewPrivileges=true
+Environment=PYTHONDONTWRITEBYTECODE=1 MALLOC_ARENA_MAX=2
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mlreplay

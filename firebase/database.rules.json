@@ -13,6 +13,38 @@
     "candles": {
       ".read": true,
       ".write": false
+    },
+    "agentdesk": {
+      ".read": true,
+      ".write": false
+    },
+    "timemachine": {
+      ".read": true,
+      ".write": false
+    },
+    "ml": {
+      ".read": true,
+      ".write": false
+    },
+    "daily": {
+      ".read": true,
+      ".write": false
+    },
+    "replay": {
+      ".read": true,
+      ".write": false
+    },
+    "swing": {
+      ".read": true,
+      ".write": false
+    },
+    "research": {
+      ".read": true,
+      ".write": false
+    },
+    "strategies": {
+      ".read": true,
+      ".write": false
     }
   }
 }

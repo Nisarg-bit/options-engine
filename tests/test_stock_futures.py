@@ -915,3 +915,60 @@ def test_enabled_config_still_waits_for_healthy_feeds(tmp_path):
     sc, data, clock, st, e = make(tmp_path, F.bullish(), env="paper", cfg=cfg)
     gate = e.live_gate()
     assert gate and "feeds not ready" in gate and "entries_enabled" not in gate
+
+
+def test_an_order_that_cannot_fill_notes_a_stale_quote_once(tmp_path):
+    """22 Dec 2026: closes stuck on a stale quote wrote "(N s old)" events every 2 seconds all evening."""
+    sc, data, clock, st, e = make(tmp_path, F.bullish())
+    scan(e)
+    sc.drop_quotes(F.iid("INFY", "NOV"), ist(D0, "15:00"), ist(D0, "15:30"))
+    run_to(e, clock, ist(D0, "15:16"))
+    o = st.orders("purpose='CLOSE'")[0]
+    quote = {"instrument_id": o["instrument_id"], "ts": f"{D0}T14:59:00+05:30", "bid": 100.0, "ask": 100.1,
+             "bid_qty": 9999, "ask_qty": 9999, "source": "test"}
+    e.data = type("Old", (), {"quote": lambda self, i, now: quote})()
+    for s in range(0, 60, 2):
+        e.broker.step(ist(D0, "15:20") + timedelta(seconds=s))
+    stale = [x for x in ev(st, "FillBlocked") if x["payload"]["client_order_id"] == o["client_order_id"]
+             and "stale quote" in x["payload"]["reason"]]
+    assert len(stale) == 1                                                  # it was 30 a minute
+    assert st.fills("purpose='CLOSE'") == []
+    n = len(ev(st, "FillBlocked"))
+    e.data = type("Gone", (), {"quote": lambda self, i, now: None})()       # a different reason is still noted
+    e.broker.step(ist(D0, "15:22"))
+    assert len(ev(st, "FillBlocked")) == n + 1
+
+
+def test_pending_returns_what_a_full_search_would(tmp_path):
+    """The shortcut past handled events must never hide one: compared with the whole-history search."""
+    import random
+    from sf_store import MAX_ATTEMPTS, Store
+    for seed in range(12):
+        rnd, st = random.Random(seed), Store(str(tmp_path / f"p{seed}.db"))
+        now = ist(D0, "10:00")
+        who = {"a": ("X",), "b": ("X", "Y"), "c": ("Z",)}
+
+        def full(c, types, limit):
+            ph = ",".join("?" * len(types))
+            return [r["seq"] for r in st.q(
+                f"""SELECT e.seq FROM events e WHERE e.type IN ({ph})
+                    AND NOT EXISTS (SELECT 1 FROM consumed k WHERE k.consumer=? AND k.event_id=e.event_id)
+                    AND COALESCE((SELECT attempts FROM failures f WHERE f.consumer=? AND f.event_id=e.event_id),0) < ?
+                    ORDER BY e.seq LIMIT ?""", *types, c, c, MAX_ATTEMPTS, limit)]
+        for _ in range(150):
+            if rnd.random() < 0.6:
+                with st.tx() as c:
+                    for _ in range(rnd.randint(1, 4)):
+                        st.emit(c, rnd.choice("XYZW"), "t", now, {})
+            c, limit = rnd.choice(list(who)), rnd.choice([1, 3, 200])
+            got = st.pending(c, who[c], limit)
+            assert [r["seq"] for r in got] == full(c, who[c], limit)
+            for r in got:                                   # handled, failed, or left for later -- in any order
+                x = rnd.random()
+                if x < 0.6:
+                    with st.tx() as cx:
+                        st.claim(cx, c, r["event_id"], now)
+                elif x < 0.8:
+                    st.record_failure(c, r["event_id"], "boom")
+        for c, types in who.items():
+            assert [r["seq"] for r in st.pending(c, types)] == full(c, types, 200)
