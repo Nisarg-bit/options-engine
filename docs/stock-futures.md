@@ -179,10 +179,10 @@ ahead.
 | `futstk_quotes` | `data/stocks_1m/…/underlying=STKFUT` bid/ask/qty (FULL-mode depth, last value of each minute) | Usable for minute-level paper fills. Tick-level quotes would need a quote recorder. |
 | `desk_snapshot` | Recomputed from the same `stocks_1m` bars via `quant/market_pulse.py` (turnover, money-flow **estimate**, OI change) | Nothing. The page notes that screening and verification share a source. |
 
-Calendar: `exchange_calendars` XBOM (as in `pipeline/market.py`). **The
-installed version stops at 2026-12-31**, after which the code falls back to
-weekdays only. Upgrade it, or list holidays in `calendar.extra_holidays`,
-before running into 2027.
+Calendar: `exchange_calendars` XBOM (as in `pipeline/market.py`). The
+package stops at 2026-12-31; 2027 comes from the NSE's own list in
+`pipeline/nse_calendar.py`. **Add the next year there each December.** A year
+with no list counts every weekday as open and prints a warning.
 
 Current-session entries need **all** of the following. Until then, analysis,
 monitoring and exits run, and each scan records the exact blocking reason:
