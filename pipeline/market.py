@@ -1,8 +1,9 @@
 """NSE session calendar and clock. Stores UTC, thinks in IST at the edges."""
 from datetime import datetime, timedelta, timezone, time as dtime
 from zoneinfo import ZoneInfo
-import pandas as pd
 import exchange_calendars as xcals
+
+import nse_calendar
 
 IST = ZoneInfo("Asia/Kolkata")
 _CAL = xcals.get_calendar("XBOM")
@@ -12,8 +13,8 @@ CLOSE = dtime(15, 30)
 
 
 def is_trading_day(d):
-    """d: datetime.date. Holidays come from the exchange calendar, not a guess."""
-    return pd.Timestamp(d) in _CAL.sessions
+    """d: datetime.date. Holidays come from the exchange calendar and the NSE's list, not a guess."""
+    return nse_calendar.is_trading_day(d, _CAL)
 
 
 def session_bounds_utc(d):

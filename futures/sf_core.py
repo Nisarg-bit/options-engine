@@ -14,11 +14,17 @@ import json
 import math
 import operator
 import os
+import sys
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Asia/Kolkata")
 HERE = os.path.dirname(os.path.abspath(__file__))
+try:
+    import nse_calendar                      # server: one flat folder
+except ModuleNotFoundError:                  # repo: pipeline/ beside futures/
+    sys.path.append(os.path.join(os.path.dirname(HERE), "pipeline"))
+    import nse_calendar
 # Repo: futures/config/default.json. Server (one flat folder): futures_config.json
 # beside the modules. SF_CONFIG overrides both.
 DEFAULT_CONFIG = os.environ.get("SF_CONFIG") or next(
@@ -123,8 +129,8 @@ def _exchange_calendar(name):
 
 class Calendar:
     """Exchange sessions from exchange_calendars (the same XBOM calendar
-    pipeline/market.py uses) minus any configured extra holidays. Falls back
-    to weekdays only if the library is unavailable or out of range."""
+    pipeline/market.py uses) minus any configured extra holidays. Where the
+    library is unavailable or out of range, nse_calendar's own list decides."""
 
     def __init__(self, cfg=None):
         cfg = cfg or {}
@@ -143,12 +149,7 @@ class Calendar:
     def _is_session(self, d):
         if d in self.extra or d.weekday() >= 5:
             return False
-        if self._cal is not None:
-            import pandas as pd
-            ts = pd.Timestamp(d)
-            if self._cal.first_session <= ts <= self._cal.last_session:
-                return ts in self._cal.sessions
-        return True
+        return nse_calendar.is_trading_day(d, self._cal)
 
     def next_session(self, d, n=1):
         k = 0
